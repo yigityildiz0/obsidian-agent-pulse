@@ -214,7 +214,12 @@ fn emit(a: &Args) -> Result<(), String> {
     let ctx = ctx_from(agent, &p);
     // emit paths are vault-relative when an explicit --vault is given (as documented); else cwd-relative
     let cwd = match a.all("vault").first() {
-        Some(v) if a.get("path").is_some_and(|x| std::path::Path::new(x).is_relative()) => std::path::PathBuf::from(v),
+        Some(v)
+            if a.get("path")
+                .is_some_and(|x| std::path::Path::new(x).is_relative()) =>
+        {
+            std::path::PathBuf::from(v)
+        }
         _ => std::env::current_dir().map_err(|e| e.to_string())?,
     };
     let routed = route(&p.actions, &vaults, &cwd);
