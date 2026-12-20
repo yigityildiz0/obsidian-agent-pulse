@@ -1,5 +1,10 @@
-/** Canvas 2D renderers for the six effect styles. Coordinates are CSS pixels (caller sets the DPR transform). */
+/**
+ * Canvas 2D renderers for the six effect styles. Coordinates are CSS pixels (caller sets the DPR transform).
+ * Hot path rules: no allocations per frame (scratch points, constant dash arrays, cached glow sprites),
+ * no shadowBlur or ctx.filter; alpha goes through globalAlpha so colour strings are reused as-is.
+ */
 import { withAlpha } from '../colors';
+import { capsFor, type QualityCaps } from './quality';
 import type { Fx, Scene } from './Scene';
 
 export interface Pt {
@@ -7,185 +12,281 @@ export interface Pt {
 	y: number;
 }
 
-export type Projector = (path: string) => Pt | null;
+/** Write the position of `path` into `out`; false when the note is not on this surface. */
+export type Projector = (path: string, out: Pt) => boolean;
 
-const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
+export interface DrawOpts {
+	/** Size multiplier: 1 for graph overlays, smaller for the mini map. */
+	unit: number;
+	/** Tier caps (trail detail); defaults to high. */
+	caps?: QualityCaps;
+}
+
+const HIGH = capsFor('high');
+const DASH = [4, 5];
+const SOLID: number[] = [];
+const TAU = Math.PI * 2;
+
+const easeOut = (t: number) => 1 - (1 - t) * (1 - t) * (1 - t);
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-const clamp01 = (t: number) => Math.max(0, Math.min(1, t));
+const clamp01 = (t: number) => (t < 0 ? 0 : t > 1 ? 1 : t);
+/** Quick fade in, eased fade out: nothing pops in or out. */
+const envelope = (t: number) => clamp01(t / 0.08) * (1 - t * t);
+
+// --- glow sprites: one pre-rendered radial gradient per colour, stamped with drawImage ---
+
+const SPRITE_PX = 96;
+const SPRITE_MAX = 64;
+const sprites = new Map<string, HTMLCanvasElement>();
+
+function sprite(color: string): HTMLCanvasElement {
+	let c = sprites.get(color);
+	if (c) return c;
+	if (sprites.size >= SPRITE_MAX) sprites.clear();
+	c = createEl('canvas');
+	c.width = SPRITE_PX;
+	c.height = SPRITE_PX;
+	const g = c.getContext('2d');
+	if (g) {
+		const r = SPRITE_PX / 2;
+		const grad = g.createRadialGradient(r, r, 0, r, r, r);
+		grad.addColorStop(0, withAlpha(color, 1));
+		grad.addColorStop(0.22, withAlpha(color, 0.6));
+		grad.addColorStop(0.55, withAlpha(color, 0.18));
+		grad.addColorStop(1, withAlpha(color, 0));
+		g.fillStyle = grad;
+		g.fillRect(0, 0, SPRITE_PX, SPRITE_PX);
+	}
+	sprites.set(color, c);
+	return c;
+}
 
 function glow(ctx: CanvasRenderingContext2D, p: Pt, color: string, r: number, a: number): void {
 	if (a <= 0.01 || r <= 0.5) return;
-	const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
-	g.addColorStop(0, withAlpha(color, a));
-	g.addColorStop(0.4, withAlpha(color, a * 0.45));
-	g.addColorStop(1, withAlpha(color, 0));
-	ctx.fillStyle = g;
-	ctx.beginPath();
-	ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-	ctx.fill();
+	ctx.globalAlpha = a > 1 ? 1 : a;
+	ctx.drawImage(sprite(color), p.x - r, p.y - r, r * 2, r * 2);
 }
 
 function ring(ctx: CanvasRenderingContext2D, p: Pt, color: string, r: number, a: number, w: number): void {
-	if (a <= 0.01) return;
-	ctx.strokeStyle = withAlpha(color, a);
+	if (a <= 0.01 || r <= 0) return;
+	ctx.globalAlpha = a > 1 ? 1 : a;
+	ctx.strokeStyle = color;
 	ctx.lineWidth = w;
 	ctx.beginPath();
-	ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+	ctx.arc(p.x, p.y, r, 0, TAU);
 	ctx.stroke();
 }
 
 function dot(ctx: CanvasRenderingContext2D, p: Pt, color: string, r: number, a: number): void {
 	if (a <= 0.01) return;
-	ctx.fillStyle = withAlpha(color, a);
+	ctx.globalAlpha = a > 1 ? 1 : a;
+	ctx.fillStyle = color;
 	ctx.beginPath();
-	ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+	ctx.arc(p.x, p.y, r, 0, TAU);
 	ctx.fill();
 }
 
-/** Point on the trail between a and b: straight when linked, a bowed arc for jumps. */
-function control(a: Pt, b: Pt, fx: Fx): Pt | null {
-	if (fx.linked) return null;
-	const mx = (a.x + b.x) / 2;
-	const my = (a.y + b.y) / 2;
-	const dx = b.x - a.x;
-	const dy = b.y - a.y;
+// --- curves ---
+
+const A: Pt = { x: 0, y: 0 };
+const B: Pt = { x: 0, y: 0 };
+const C: Pt = { x: 0, y: 0 };
+const H: Pt = { x: 0, y: 0 };
+const Q0: Pt = { x: 0, y: 0 };
+
+/** Control point for a jump between unlinked notes (a bowed arc); false for a straight link. */
+function control(a: Pt, b: Pt, fx: Fx, out: Pt): boolean {
+	if (fx.linked) return false;
 	const side = fx.seed % 2 ? 1 : -1;
-	return { x: mx - dy * 0.25 * side, y: my + dx * 0.25 * side };
+	out.x = (a.x + b.x) / 2 - (b.y - a.y) * 0.25 * side;
+	out.y = (a.y + b.y) / 2 + (b.x - a.x) * 0.25 * side;
+	return true;
 }
 
-function at(a: Pt, b: Pt, c: Pt | null, t: number): Pt {
-	if (!c) return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-	const u = 1 - t;
-	return { x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y };
+function at(a: Pt, b: Pt, c: Pt | null, t: number, out: Pt): Pt {
+	if (!c) {
+		out.x = a.x + (b.x - a.x) * t;
+		out.y = a.y + (b.y - a.y) * t;
+	} else {
+		const u = 1 - t;
+		out.x = u * u * a.x + 2 * u * t * c.x + t * t * b.x;
+		out.y = u * u * a.y + 2 * u * t * c.y + t * t * b.y;
+	}
+	return out;
 }
 
-function trail(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, c: Pt | null, color: string, alpha: number, width: number, dashed: boolean): void {
+function line(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, c: Pt | null, color: string, alpha: number, width: number, dashed: boolean): void {
 	if (alpha <= 0.01) return;
-	ctx.strokeStyle = withAlpha(color, alpha);
+	ctx.globalAlpha = alpha > 1 ? 1 : alpha;
+	ctx.strokeStyle = color;
 	ctx.lineWidth = width;
-	ctx.setLineDash(dashed ? [4, 5] : []);
+	ctx.setLineDash(dashed ? DASH : SOLID);
 	ctx.beginPath();
 	ctx.moveTo(a.x, a.y);
 	if (c) ctx.quadraticCurveTo(c.x, c.y, b.x, b.y);
 	else ctx.lineTo(b.x, b.y);
 	ctx.stroke();
-	ctx.setLineDash([]);
+	if (dashed) ctx.setLineDash(SOLID);
 }
 
-export interface DrawOpts {
-	/** Size multiplier: 1 for graph overlays, smaller for the mini map. */
-	unit: number;
+const MAX_STEPS = 32;
+const TX = new Float64Array(MAX_STEPS + 1);
+const TY = new Float64Array(MAX_STEPS + 1);
+
+/** Filled ribbon along the curve from s0 to s1 whose width grows from 0 to `width`: a tail that tapers. */
+function taper(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, c: Pt | null, s0: number, s1: number, steps: number, width: number, color: string, alpha: number): void {
+	if (alpha <= 0.01 || s1 - s0 <= 0.001) return;
+	const n = Math.max(2, Math.min(MAX_STEPS, steps));
+	for (let i = 0; i <= n; i++) {
+		at(a, b, c, s0 + ((s1 - s0) * i) / n, Q0);
+		TX[i] = Q0.x;
+		TY[i] = Q0.y;
+	}
+	ctx.globalAlpha = alpha > 1 ? 1 : alpha;
+	ctx.fillStyle = color;
+	ctx.beginPath();
+	for (let pass = 0; pass < 2; pass++) {
+		for (let k = 0; k <= n; k++) {
+			const i = pass ? n - k : k;
+			const i0 = i > 0 ? i - 1 : 0;
+			const i1 = i < n ? i + 1 : n;
+			let dx = (TX[i1] as number) - (TX[i0] as number);
+			let dy = (TY[i1] as number) - (TY[i0] as number);
+			const len = Math.hypot(dx, dy) || 1;
+			dx /= len;
+			dy /= len;
+			const hw = ((width * i) / n / 2) * (pass ? -1 : 1);
+			const x = (TX[i] as number) - dy * hw;
+			const y = (TY[i] as number) + dx * hw;
+			if (pass === 0 && k === 0) ctx.moveTo(x, y);
+			else ctx.lineTo(x, y);
+		}
+	}
+	ctx.closePath();
+	ctx.fill();
 }
 
 export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, project: Projector, now: number, o: DrawOpts): void {
 	const { name, intensity, reducedMotion } = scene.opts;
+	const caps = o.caps ?? HIGH;
 	const u = o.unit;
 	const k = Math.max(0.2, Math.min(1.5, intensity));
 	ctx.lineCap = 'round';
+	ctx.lineJoin = 'round';
 
 	if (name === 'heat') {
-		for (const [path, cell] of scene.heat) {
+		for (const cell of scene.heat.values()) {
 			const v = scene.heatAt(cell, now);
-			if (v <= 0.05) continue;
-			const p = project(path);
-			if (p) glow(ctx, p, cell.color, (8 + 7 * v) * u * k, Math.min(0.9, 0.22 * v * k));
+			if (v > 0.05 && project(cell.path, B)) glow(ctx, B, cell.color, (9 + 7 * v) * u * k, Math.min(0.85, 0.22 * v * k));
 		}
 	}
 
 	if (name === 'constellation') {
 		const fade = scene.setFadeMs;
 		for (const set of scene.sets.values()) {
-			const pts: { p: Pt; a: number; color: string }[] = [];
-			for (const sp of set) {
-				const p = project(sp.path);
+			let prev = false;
+			let prevA = 0;
+			for (let i = 0; i < set.length; i++) {
+				const sp = set[i];
+				if (!sp) continue;
 				const age = now - sp.t;
-				if (p && age < fade) pts.push({ p, a: 1 - age / fade, color: sp.color });
+				const on = age < fade && project(sp.path, B);
+				if (!on) {
+					prev = false;
+					continue;
+				}
+				const x = age / fade;
+				const a = 1 - x * x;
+				if (prev) line(ctx, A, B, null, sp.color, Math.min(prevA, a) * 0.5 * k, 1.1 * u, false);
+				glow(ctx, B, sp.color, 7 * u * k, a * 0.35);
+				dot(ctx, B, sp.color, 2.4 * u, a * 0.95);
+				A.x = B.x;
+				A.y = B.y;
+				prev = true;
+				prevA = a;
 			}
-			for (let i = 1; i < pts.length; i++) {
-				const A = pts[i - 1];
-				const B = pts[i];
-				if (A && B) trail(ctx, A.p, B.p, null, B.color, Math.min(A.a, B.a) * 0.55 * k, 1.2 * u, false);
-			}
-			for (const q of pts) dot(ctx, q.p, q.color, 2.6 * u, q.a * 0.9);
 		}
 	}
 
-	for (const fx of scene.pool) {
-		if (!fx.active) continue;
+	const pool = scene.pool;
+	for (let i = 0; i < pool.length; i++) {
+		const fx = pool[i];
+		if (!fx || !fx.active) continue;
 		const t = (now - fx.t0) / fx.dur;
-		if (t < 0 || t > 1) continue;
-		const b = project(fx.to);
-		if (!b) continue;
-		const a = fx.from ? project(fx.from) : null;
-		const fade = 1 - t;
-		const sz = (fx.strong ? 1.35 : 1) * u * k;
+		if (t < 0 || t > 1 || !project(fx.to, B)) continue;
+		const hasA = !!fx.from && project(fx.from, A);
+		const env = envelope(t);
+		const sz = (fx.strong ? 1.3 : 1) * u * k;
 
 		if (reducedMotion) {
-			if (a) trail(ctx, a, b, control(a, b, fx), fx.color, 0.6 * fade * k, 1.6 * u, !fx.linked);
-			glow(ctx, b, fx.color, 14 * sz, 0.7 * fade);
+			// No travel: a soft fade in and out at the destination.
+			const soft = Math.sin(Math.PI * t);
+			if (hasA) line(ctx, A, B, control(A, B, fx, C) ? C : null, fx.color, 0.35 * soft * k, 1.4 * u, !fx.linked);
+			glow(ctx, B, fx.color, 15 * sz, 0.75 * soft);
 			continue;
 		}
 
 		switch (name) {
 			case 'comet': {
-				if (a) {
-					const c = control(a, b, fx);
+				if (hasA) {
+					const c = control(A, B, fx, C) ? C : null;
 					const travel = clamp01(t / 0.6);
-					const h = easeOut(travel);
-					if (!fx.linked) trail(ctx, a, b, c, fx.color, 0.3 * fade * k, 1 * u, true);
-					const steps = 10;
-					const tail = 0.35;
-					for (let i = 0; i < steps; i++) {
-						const s0 = Math.max(0, h - tail + (tail * i) / steps);
-						const s1 = Math.max(0, h - tail + (tail * (i + 1)) / steps);
-						if (s1 <= s0) continue;
-						const p0 = at(a, b, c, s0);
-						const p1 = at(a, b, c, s1);
-						trail(ctx, p0, p1, null, fx.color, ((i + 1) / steps) * 0.9 * fade * k, (1 + (2 * (i + 1)) / steps) * u, false);
+					const h = easeInOut(travel);
+					const tail = caps.tail;
+					if (c) line(ctx, A, B, c, fx.color, 0.16 * env * k, 1 * u, true);
+					const fly = clamp01(t / 0.06) * (travel < 1 ? 1 : clamp01(1 - (t - 0.6) / 0.15));
+					taper(ctx, A, B, c, Math.max(0, h - tail), h, caps.trailSteps, 3.4 * u * k, fx.color, 0.5 * fly * k);
+					taper(ctx, A, B, c, Math.max(0, h - tail * 0.45), h, caps.trailSteps, 1.6 * u * k, fx.color, 0.85 * fly * k);
+					at(A, B, c, h, H);
+					glow(ctx, H, fx.color, 10 * sz, 0.9 * fly);
+					dot(ctx, H, fx.color, 2 * u, fly);
+					if (travel >= 1) {
+						const land = clamp01((t - 0.6) / 0.4);
+						glow(ctx, B, fx.color, 16 * sz, 0.85 * (1 - land * land));
+						ring(ctx, B, fx.color, (4 + 12 * easeOut(land)) * u, 0.6 * (1 - land), 1.2 * u);
 					}
-					const head = at(a, b, c, h);
-					glow(ctx, head, fx.color, 9 * sz, 0.9 * fade);
-					dot(ctx, head, fx.color, 2.2 * u, fade);
-					if (travel >= 1) glow(ctx, b, fx.color, 16 * sz, 0.8 * clamp01((1 - t) / 0.4));
 				} else {
-					glow(ctx, b, fx.color, 16 * sz, 0.8 * fade);
-					ring(ctx, b, fx.color, (5 + 12 * easeOut(t)) * u, 0.7 * fade, 1.4 * u);
+					glow(ctx, B, fx.color, 16 * sz, 0.85 * env);
+					ring(ctx, B, fx.color, (5 + 12 * easeOut(t)) * u, 0.6 * (1 - t), 1.3 * u);
 				}
 				break;
 			}
 			case 'synapse': {
-				if (a) {
-					const c = control(a, b, fx);
-					trail(ctx, a, b, c, fx.color, 0.18 * fade * k, 5 * u, !fx.linked);
-					trail(ctx, a, b, c, fx.color, 0.55 * fade * k, 1.4 * u, !fx.linked);
-					const pulse = at(a, b, c, easeInOut(clamp01(t / 0.7)));
-					glow(ctx, pulse, fx.color, 8 * sz, 0.95 * fade);
-					if (t < 0.35) glow(ctx, a, fx.color, 12 * sz, 0.7 * (1 - t / 0.35));
-					if (t > 0.6) glow(ctx, b, fx.color, 15 * sz, 0.85 * clamp01((1 - t) / 0.4));
+				if (hasA) {
+					const c = control(A, B, fx, C) ? C : null;
+					line(ctx, A, B, c, fx.color, 0.08 * env * k, 4.5 * u, false);
+					line(ctx, A, B, c, fx.color, 0.45 * env * k, 1.2 * u, !fx.linked);
+					at(A, B, c, easeInOut(clamp01(t / 0.7)), H);
+					glow(ctx, H, fx.color, 9 * sz, 0.95 * env);
+					if (t < 0.35) glow(ctx, A, fx.color, 12 * sz, 0.6 * (1 - easeOut(t / 0.35)));
+					if (t > 0.55) glow(ctx, B, fx.color, 15 * sz, 0.85 * Math.sin(Math.PI * clamp01((t - 0.55) / 0.45)));
 				} else {
-					glow(ctx, b, fx.color, 15 * sz, 0.85 * fade);
+					glow(ctx, B, fx.color, 15 * sz, 0.85 * env);
 				}
 				break;
 			}
 			case 'ripple': {
-				for (let i = 0; i < 3; i++) {
-					const q = clamp01(t * 1.4 - i * 0.2);
+				for (let r = 0; r < 3; r++) {
+					const q = clamp01(t * 1.3 - r * 0.18);
 					if (q <= 0 || q >= 1) continue;
-					ring(ctx, b, fx.color, (4 + 26 * q) * sz, (1 - q) * 0.8, (fx.strong ? 2 : 1.3) * u);
+					const e = easeOut(q);
+					ring(ctx, B, fx.color, (4 + 24 * e) * sz, (1 - q) * (1 - q) * 0.85, (fx.strong ? 2 : 1.4) * u * (1 - 0.6 * e));
 				}
-				dot(ctx, b, fx.color, 2.5 * u, fade);
+				glow(ctx, B, fx.color, 8 * sz, 0.6 * env);
+				dot(ctx, B, fx.color, 2.2 * u, env);
 				break;
 			}
 			case 'constellation':
 			case 'heat': {
-				glow(ctx, b, fx.color, 12 * sz, 0.7 * fade);
+				glow(ctx, B, fx.color, 12 * sz, 0.7 * env);
 				break;
 			}
 			case 'minimal': {
-				dot(ctx, b, fx.color, 3 * u, fade);
-				ring(ctx, b, fx.color, (3 + 8 * t) * u, 0.8 * fade, 1 * u);
+				dot(ctx, B, fx.color, 2.6 * u, env);
+				ring(ctx, B, fx.color, (3 + 9 * easeOut(t)) * u, 0.7 * (1 - t), 1 * u);
 				break;
 			}
 		}
 	}
+	ctx.globalAlpha = 1;
 }

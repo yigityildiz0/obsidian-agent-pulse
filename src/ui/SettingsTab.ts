@@ -4,6 +4,7 @@ import { baseColor } from '../colors';
 import { prepareCanvas, type Surface } from '../effects/Animator';
 import { drawScene, type Pt } from '../effects/draw';
 import { Scene, STYLES, type StyleName } from '../effects/Scene';
+import { QUALITY_PREFS, type QualityPref } from '../effects/quality';
 import { LANGS, t, type LangPref } from '../i18n';
 import type AgentPulsePlugin from '../main';
 import { STYLE_KEYS } from './Monitor';
@@ -22,6 +23,7 @@ const PREVIEW_NODES: Record<string, [number, number]> = {
 	e: [0.88, 0.58],
 	f: [0.45, 0.9],
 };
+const PREVIEW_PTS = Object.values(PREVIEW_NODES);
 const PREVIEW_WALK: [string, string, boolean][] = [
 	['a', 'b', true],
 	['b', 'c', true],
@@ -36,6 +38,10 @@ class StylePreview implements Surface {
 	private step = 0;
 	private timer = 0;
 	private unregister: () => void;
+	private ro: ResizeObserver;
+	private w = 0;
+	private h = 0;
+	private faint = '';
 
 	constructor(
 		private readonly plugin: AgentPulsePlugin,
@@ -44,40 +50,53 @@ class StylePreview implements Surface {
 		this.scene = new Scene(plugin.styleOpts());
 		this.unregister = plugin.animator.add(this);
 		this.timer = window.setInterval(() => this.pulse(), 1300);
+		// Size is cached from the observer so frames never read layout.
+		this.ro = new (canvas.win as typeof window).ResizeObserver(() => {
+			this.w = canvas.clientWidth;
+			this.h = canvas.clientHeight;
+			this.faint = canvas.win.getComputedStyle(canvas).getPropertyValue('--text-faint').trim() || '#888888';
+			plugin.animator.kick();
+		});
+		this.ro.observe(canvas);
 		this.pulse();
 	}
 
+	private pos = (id: string, out: Pt): boolean => {
+		const p = PREVIEW_NODES[id];
+		if (!p) return false;
+		out.x = p[0] * this.w;
+		out.y = p[1] * this.h;
+		return true;
+	};
+
 	pulse(): void {
 		this.scene.opts = this.plugin.styleOpts();
+		this.scene.setCap(this.plugin.animator.caps.particles);
 		const [from, to, linked] = PREVIEW_WALK[this.step++ % PREVIEW_WALK.length] ?? ['a', 'b', true];
 		this.scene.add({ lane: 'preview', color: this.plugin.colorFor('claude'), path: to, prev: from, linkedToPrev: linked, op: this.step % 4 ? 'read' : 'write' }, Date.now());
 		this.plugin.animator.kick();
 	}
 
 	draw(now: number): boolean {
-		const w = this.canvas.clientWidth;
-		const h = this.canvas.clientHeight;
+		const { w, h } = this;
 		if (!w || !h || !this.canvas.isConnected) return false;
-		const ctx = prepareCanvas(this.canvas, w, h);
+		const caps = this.plugin.animator.caps;
+		const ctx = prepareCanvas(this.canvas, w, h, caps.dpr);
 		if (!ctx) return false;
-		const pos = (id: string): Pt | null => {
-			const p = PREVIEW_NODES[id];
-			return p ? { x: p[0] * w, y: p[1] * h } : null;
-		};
-		ctx.fillStyle = this.canvas.win.getComputedStyle(this.canvas).getPropertyValue('--text-faint').trim() || '#888888';
-		for (const id of Object.keys(PREVIEW_NODES)) {
-			const p = pos(id);
-			if (!p) continue;
-			ctx.beginPath();
-			ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
-			ctx.fill();
+		ctx.fillStyle = this.faint;
+		ctx.beginPath();
+		for (const [x, y] of PREVIEW_PTS) {
+			ctx.moveTo(x * w + 3, y * h);
+			ctx.arc(x * w, y * h, 3, 0, Math.PI * 2);
 		}
-		drawScene(ctx, this.scene, pos, now, { unit: 0.9 });
+		ctx.fill();
+		drawScene(ctx, this.scene, this.pos, now, { unit: 0.9, caps });
 		return this.scene.alive(now);
 	}
 
 	destroy(): void {
 		window.clearInterval(this.timer);
+		this.ro.disconnect();
 		this.unregister();
 	}
 }
@@ -220,6 +239,18 @@ export class PulseSettingTab extends PluginSettingTab {
 						await p.saveSettings();
 					}),
 			);
+		const qualityKeys = { auto: 'qualityAuto', low: 'qualityLow', high: 'qualityHigh' } as const;
+		new Setting(containerEl)
+			.setName(t('quality'))
+			.setDesc(t('qualityDesc'))
+			.addDropdown((d) => {
+				for (const q of QUALITY_PREFS) d.addOption(q, t(qualityKeys[q]));
+				d.setValue(s.quality).onChange((v) => p.setQuality(v as QualityPref));
+			});
+		new Setting(containerEl)
+			.setName(t('reduceMotion'))
+			.setDesc(t('reduceMotionDesc'))
+			.addToggle((tg) => tg.setValue(s.reduceMotion).onChange((v) => p.setReduceMotion(v)));
 		new Setting(containerEl)
 			.setName(t('captions'))
 			.setDesc(t('captionsDesc'))

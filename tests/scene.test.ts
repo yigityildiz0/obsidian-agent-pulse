@@ -30,3 +30,14 @@ describe('Scene', () => {
 		expect(s.heat.size).toBe(0);
 	});
 });
+
+describe('Scene quality cap', () => {
+	it('keeps live effects under the tier cap and switches off the rest', () => {
+		const s = new Scene({ ...opts, maxLanes: 12 });
+		for (let i = 0; i < 100; i++) s.add(input('a', `n${i}.md`), 0);
+		s.setCap(48);
+		expect(s.pool.filter((f) => f.active).length).toBe(48);
+		for (let i = 0; i < 100; i++) s.add(input('a', `m${i}.md`), 1);
+		expect(s.pool.filter((f) => f.active).length).toBe(48);
+	});
+});

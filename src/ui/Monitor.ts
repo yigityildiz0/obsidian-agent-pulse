@@ -1,7 +1,7 @@
-import { Component, setIcon } from 'obsidian';
+import { Component, Menu, setIcon } from 'obsidian';
 import { displayName, opParts, timeAgo } from '../agents';
 import type { PulseEvent } from '../bus';
-import { hash32, withAlpha } from '../colors';
+import { hash32 } from '../colors';
 import { prepareCanvas, type Surface } from '../effects/Animator';
 import { drawScene, type Pt } from '../effects/draw';
 import { STYLES, type StyleName } from '../effects/Scene';
@@ -9,14 +9,19 @@ import { t, type StrKey } from '../i18n';
 import { IDLE_MS, type LaneState } from '../lanes';
 import type AgentPulsePlugin from '../main';
 import { Replayer } from '../replay';
+import { splitOverflow, StableOrder } from './limits';
 
 const MIN_W = 240;
 const MIN_H = 200;
 const MARGIN = 8;
 const SNAP = 24;
 const LANE_WINDOW_MS = 10 * 60_000;
-const MAX_ROWS = 12;
-const FEED_SIZE = 30;
+/** Rows in the calm default view; the details view shows more. */
+const COMPACT_ROWS = 6;
+const DETAIL_ROWS = 12;
+/** A lane counts as busy (moving activity bars) this long after its last event. */
+const BUSY_MS = 4000;
+const FEED_SIZE = 20;
 const MINI_NODES = 24;
 const SPEEDS = [1, 4, 16];
 
@@ -29,36 +34,56 @@ export const STYLE_KEYS: Record<StyleName, StrKey> = {
 	minimal: 'styleMinimal',
 };
 
-interface Row {
+/** "reading " + note + "" as three reusable nodes, so updates only change text. */
+interface OpText {
+	before: Text;
+	note: HTMLElement;
+	after: Text;
+}
+
+interface Row extends OpText {
 	el: HTMLElement;
 	name: HTMLElement;
 	badge: HTMLElement;
-	counts: HTMLElement;
-	note: HTMLElement;
+	readsEl: HTMLElement;
+	reads: Text;
+	writesEl: HTMLElement;
+	writes: Text;
 	spark: HTMLCanvasElement;
 	sig: string;
 }
 
+interface FeedSlot extends OpText {
+	el: HTMLButtonElement;
+	time: HTMLElement;
+	agent: HTMLElement;
+	id: number;
+	ts: number;
+	path: string | null;
+}
+
 interface Els {
 	live: HTMLElement;
-	pauseBtn: HTMLButtonElement;
 	styleSel: HTMLSelectElement;
-	blurBtn: HTMLButtonElement;
+	moreBtn: HTMLButtonElement;
 	lanes: HTMLElement;
+	lanesMore: HTMLElement;
 	empty: HTMLElement;
-	demoBtn: HTMLButtonElement;
+	demoLink: HTMLButtonElement;
 	mini: HTMLCanvasElement;
 	feed: HTMLElement;
+	detailsBtn: HTMLButtonElement;
 	playBtn: HTMLButtonElement;
 	scrub: HTMLInputElement;
 	speedSel: HTMLSelectElement;
 	when: HTMLElement;
 	pill: HTMLButtonElement;
+	pillDot: HTMLElement;
 	pillText: HTMLElement;
 	resize: HTMLElement;
 }
 
-function iconButton(parent: HTMLElement, icon: string, label: string, onClick: () => void, cls = ''): HTMLButtonElement {
+function iconButton(parent: HTMLElement, icon: string, label: string, onClick: (e: MouseEvent) => void, cls = ''): HTMLButtonElement {
 	const b = parent.createEl('button', { cls: `clickable-icon ap-icon-btn ${cls}`.trim(), attr: { 'aria-label': label, title: label } });
 	setIcon(b, icon);
 	b.addEventListener('click', onClick);
@@ -74,11 +99,31 @@ function setButton(b: HTMLButtonElement, icon: string, label: string): void {
 	b.setAttr('title', label);
 }
 
-/** Mini map position of a note: stable hash layout in the unit square. */
-function miniPos(path: string, w: number, h: number): Pt {
+function setTextIfChanged(el: HTMLElement, text: string): void {
+	if (el.textContent !== text) el.textContent = text;
+}
+
+function opText(parent: HTMLElement): OpText {
+	const before = parent.appendChild(parent.doc.createTextNode(''));
+	const note = parent.createSpan({ cls: 'ap-note' });
+	const after = parent.appendChild(parent.doc.createTextNode(''));
+	return { before, note, after };
+}
+
+/** Fill an OpText; returns the plain sentence for tooltips. */
+function setOpText(o: OpText, op: PulseEvent['op'], path: string | undefined): string {
+	const p = opParts(op, path);
+	if (o.before.data !== p.before) o.before.data = p.before;
+	if (o.note.textContent !== p.note) o.note.textContent = p.note;
+	if (o.after.data !== p.after) o.after.data = p.after;
+	return `${p.before}${p.note}${p.after}`;
+}
+
+/** Mini map position of a note in the unit square: stable hash layout. */
+function miniNorm(path: string): Pt {
 	const a = hash32(path);
 	const b = hash32(`${path}#y`);
-	return { x: (0.08 + ((a % 1000) / 1000) * 0.84) * w, y: (0.12 + ((b % 1000) / 1000) * 0.76) * h };
+	return { x: 0.08 + ((a % 1000) / 1000) * 0.84, y: 0.12 + ((b % 1000) / 1000) * 0.76 };
 }
 
 /** Floating "Pulse monitor" window inside the Obsidian window. */
@@ -87,9 +132,18 @@ export class Monitor extends Component implements Surface {
 	private els: Els | null = null;
 	private session: Component | null = null;
 	private rows = new Map<string, Row>();
-	private feedTimes: { el: HTMLElement; ts: number }[] = [];
+	private order = new StableOrder();
+	private slots: FeedSlot[] = [];
 	private miniNodes: string[] = [];
-	private faint = '#888888';
+	private miniKey = '';
+	/** Static mini map layer needs a redraw (nodes, size, theme or pixel ratio changed). */
+	private miniDirty = true;
+	private miniDpr = 0;
+	private miniW = 0;
+	private miniH = 0;
+	private miniBg: HTMLCanvasElement | null = null;
+	private miniCache = new Map<string, Pt>();
+	private faint = '';
 	private dragMoved = false;
 	private replayer: Replayer;
 	private unregisterSurface: (() => void) | null = null;
@@ -105,6 +159,10 @@ export class Monitor extends Component implements Surface {
 
 	get isOpen(): boolean {
 		return !!this.root;
+	}
+
+	private get details(): boolean {
+		return this.plugin.settings.monitor.details;
 	}
 
 	toggle(): void {
@@ -136,6 +194,12 @@ export class Monitor extends Component implements Surface {
 		this.build();
 	}
 
+	/** Theme changed: re-read the faint text colour for the mini map. */
+	onThemeChange(): void {
+		this.faint = '';
+		this.miniDirty = true;
+	}
+
 	onunload(): void {
 		this.teardown();
 		this.replayer.destroy();
@@ -151,7 +215,10 @@ export class Monitor extends Component implements Surface {
 		this.root = null;
 		this.els = null;
 		this.rows.clear();
-		this.feedTimes = [];
+		this.slots = [];
+		this.miniKey = '';
+		this.miniDirty = true;
+		this.miniBg = null;
 	}
 
 	private build(): void {
@@ -168,37 +235,35 @@ export class Monitor extends Component implements Surface {
 		const live = header.createSpan({ cls: 'ap-live-dot', attr: { 'aria-hidden': 'true' } });
 		header.createSpan({ cls: 'ap-mon-title', text: t('monitorTitle') });
 		const controls = header.createDiv({ cls: 'ap-mon-controls' });
-		const pauseBtn = iconButton(controls, 'pause', t('pause'), () => this.plugin.togglePause());
 		const styleSel = controls.createEl('select', { cls: 'dropdown ap-style-select', attr: { 'aria-label': t('effectStyle'), title: t('effectStyle') } });
 		for (const st of STYLES) styleSel.createEl('option', { value: st, text: t(STYLE_KEYS[st]) });
 		styleSel.addEventListener('change', () => this.plugin.setStyle(styleSel.value as StyleName));
-		const blurBtn = iconButton(controls, 'eye', t('blurOn'), () => this.plugin.setBlur(!this.plugin.settings.blurNames));
-		iconButton(controls, 'minus', t('collapse'), () => this.setCollapsed(true));
-		iconButton(controls, 'x', t('close'), () => this.close());
+		const moreBtn = iconButton(controls, 'more-horizontal', t('moreOptions'), () => this.openMenu());
 
 		const body = root.createDiv({ cls: 'ap-mon-body' });
-		const agentsSec = body.createDiv({ cls: 'ap-mon-section' });
-		agentsSec.createDiv({ cls: 'ap-mon-heading', text: t('agents') });
-		const lanes = agentsSec.createDiv({ cls: 'ap-lanes', attr: { role: 'list' } });
-		const empty = agentsSec.createDiv({ cls: 'ap-empty' });
-		empty.createDiv({ cls: 'ap-empty-title', text: t('emptyTitle') });
-		empty.createDiv({ cls: 'ap-empty-body', text: t('emptyBody') });
-		const emptyBtns = empty.createDiv({ cls: 'ap-empty-actions' });
-		const demoBtn = emptyBtns.createEl('button', { cls: 'mod-cta', text: t('startDemo') });
-		demoBtn.addEventListener('click', () => this.plugin.toggleDemo());
-		emptyBtns.createEl('button', { text: t('connectAgents') }).addEventListener('click', () => this.plugin.openSettings());
+		const lanes = body.createDiv({ cls: 'ap-lanes', attr: { role: 'list', 'aria-label': t('agents') } });
+		const lanesMore = body.createDiv({ cls: 'ap-lanes-more' });
+		const empty = body.createDiv({ cls: 'ap-empty' });
+		empty.createSpan({ cls: 'ap-empty-text', text: t('emptyTitle') });
+		const demoLink = empty.createEl('button', { cls: 'ap-link', text: t('startDemo') });
+		demoLink.addEventListener('click', () => this.plugin.toggleDemo());
 
-		const miniSec = body.createDiv({ cls: 'ap-mon-section' });
+		const details = body.createDiv({ cls: 'ap-details' });
+		const miniSec = details.createDiv({ cls: 'ap-mon-section' });
 		miniSec.createDiv({ cls: 'ap-mon-heading', text: t('miniMap') });
 		const mini = miniSec.createEl('canvas', { cls: 'ap-mini', attr: { role: 'img', 'aria-label': t('miniMap') } });
-
-		const feedSec = body.createDiv({ cls: 'ap-mon-section' });
+		const feedSec = details.createDiv({ cls: 'ap-mon-section' });
 		feedSec.createDiv({ cls: 'ap-mon-heading', text: t('recentEvents') });
 		const feed = feedSec.createDiv({ cls: 'ap-feed', attr: { role: 'list' } });
 
 		const footer = root.createDiv({ cls: 'ap-mon-footer' });
-		const playBtn = iconButton(footer, 'play', t('replayPlay'), () => this.togglePlay());
-		const scrub = footer.createEl('input', {
+		const detailsBtn = footer.createEl('button', { cls: 'ap-details-toggle', attr: { 'aria-expanded': 'false', title: t('details') } });
+		setIcon(detailsBtn.createSpan({ cls: 'ap-details-chevron' }), 'chevron-right');
+		detailsBtn.createSpan({ cls: 'ap-details-label', text: t('details') });
+		detailsBtn.addEventListener('click', () => this.setDetails(!this.details));
+		const replay = footer.createDiv({ cls: 'ap-replay' });
+		const playBtn = iconButton(replay, 'play', t('replayPlay'), () => this.togglePlay());
+		const scrub = replay.createEl('input', {
 			cls: 'ap-scrub',
 			type: 'range',
 			attr: { min: '0', max: '1000', step: '1', value: '1000', 'aria-label': t('replayPosition'), title: t('replayPosition') },
@@ -207,18 +272,18 @@ export class Monitor extends Component implements Surface {
 			const r = this.replayer.range();
 			if (r) this.replayer.seek(r[0] + ((r[1] - r[0]) * Number(scrub.value)) / 1000);
 		});
-		const speedSel = footer.createEl('select', { cls: 'dropdown ap-speed', attr: { 'aria-label': t('replaySpeed'), title: t('replaySpeed') } });
+		const speedSel = replay.createEl('select', { cls: 'dropdown ap-speed', attr: { 'aria-label': t('replaySpeed'), title: t('replaySpeed') } });
 		for (const sp of SPEEDS) speedSel.createEl('option', { value: String(sp), text: `${sp}×` });
 		speedSel.value = String(this.replayer.speed);
 		speedSel.addEventListener('change', () => (this.replayer.speed = Number(speedSel.value) || 1));
-		const when = footer.createSpan({ cls: 'ap-when' });
+		const when = replay.createSpan({ cls: 'ap-when' });
 
 		const pill = root.createEl('button', { cls: 'ap-mon-pill', attr: { 'aria-label': t('expand'), title: t('expand') } });
-		pill.createSpan({ cls: 'ap-live-dot', attr: { 'aria-hidden': 'true' } });
+		const pillDot = pill.createSpan({ cls: 'ap-live-dot', attr: { 'aria-hidden': 'true' } });
 		const pillText = pill.createSpan({ cls: 'ap-pill-text' });
 		const resize = root.createDiv({ cls: 'ap-mon-resize', attr: { role: 'separator', tabindex: '0', 'aria-label': t('resizeTip'), title: t('resizeTip') } });
 
-		this.els = { live, pauseBtn, styleSel, blurBtn, lanes, empty, demoBtn, mini, feed, playBtn, scrub, speedSel, when, pill, pillText, resize };
+		this.els = { live, styleSel, moreBtn, lanes, lanesMore, empty, demoLink, mini, feed, detailsBtn, playBtn, scrub, speedSel, when, pill, pillDot, pillText, resize };
 
 		session.registerDomEvent(header, 'pointerdown', (e) => this.startDrag(e, header));
 		session.registerDomEvent(pill, 'pointerdown', (e) => this.startDrag(e, pill));
@@ -246,10 +311,46 @@ export class Monitor extends Component implements Surface {
 			}
 		});
 		session.registerDomEvent(root.win, 'resize', () => this.applyGeometry(false));
+		// Mini map size is cached here, so frames never read layout.
+		const ro = new (root.win as typeof window).ResizeObserver(() => {
+			this.miniW = mini.clientWidth;
+			this.miniH = mini.clientHeight;
+			this.miniDirty = true;
+			this.drawMini(Date.now());
+		});
+		ro.observe(mini);
+		session.register(() => ro.disconnect());
 		this.unregisterSurface = this.plugin.animator.add(this);
 
 		root.toggleClass('is-collapsed', s.monitor.collapsed);
 		this.applyGeometry(false);
+		this.refresh();
+	}
+
+	private openMenu(): void {
+		const els = this.els;
+		if (!els) return;
+		const p = this.plugin;
+		const s = p.settings;
+		const paused = p.bus.paused;
+		const menu = new Menu();
+		menu.addItem((i) => i.setTitle(paused ? t('resume') : t('pause')).setIcon(paused ? 'play' : 'pause').onClick(() => p.togglePause()));
+		menu.addItem((i) => i.setTitle(t('blurOn')).setIcon('eye-off').setChecked(s.blurNames).onClick(() => p.setBlur(!s.blurNames)));
+		menu.addItem((i) => i.setTitle(t('details')).setIcon('panel-bottom-open').setChecked(s.monitor.details).onClick(() => this.setDetails(!this.details)));
+		menu.addSeparator();
+		menu.addItem((i) => i.setTitle(p.demo.running ? t('stopDemo') : t('startDemo')).setIcon('sparkles').onClick(() => p.toggleDemo()));
+		menu.addItem((i) => i.setTitle(t('settings')).setIcon('settings').onClick(() => p.openSettings()));
+		menu.addSeparator();
+		menu.addItem((i) => i.setTitle(t('collapse')).setIcon('minus').onClick(() => this.setCollapsed(true)));
+		menu.addItem((i) => i.setTitle(t('close')).setIcon('x').onClick(() => this.close()));
+		const r = els.moreBtn.getBoundingClientRect();
+		menu.showAtPosition({ x: r.left, y: r.bottom + 4, width: r.width }, els.moreBtn.doc);
+	}
+
+	setDetails(on: boolean): void {
+		this.plugin.settings.monitor.details = on;
+		void this.plugin.saveSettings();
+		this.miniDirty = true;
 		this.refresh();
 	}
 
@@ -364,7 +465,7 @@ export class Monitor extends Component implements Surface {
 		else this.replayer.play();
 	}
 
-	/** Full refresh: header state, lanes, feed, mini map nodes. Throttled by the plugin. */
+	/** Full refresh, batched by the plugin to at most 4 Hz. Touches only what changed. */
 	refresh(): void {
 		const root = this.root;
 		const els = this.els;
@@ -374,87 +475,98 @@ export class Monitor extends Component implements Surface {
 		const s = p.settings;
 		const paused = p.bus.paused;
 		const replaying = this.replayer.playing;
-		const active = p.lanes.active(now, LANE_WINDOW_MS);
+		const quiet = !paused && !replaying && now - p.lanes.lastEventAt > IDLE_MS;
 
-		for (const dot of [els.live, els.pill.querySelector<HTMLElement>('.ap-live-dot')]) {
-			dot?.toggleClass('is-paused', paused);
-			dot?.toggleClass('is-replay', replaying);
-			dot?.toggleClass('is-quiet', !paused && !replaying && now - p.lanes.lastEventAt > IDLE_MS);
+		for (const dot of [els.live, els.pillDot]) {
+			dot.toggleClass('is-paused', paused);
+			dot.toggleClass('is-replay', replaying);
+			dot.toggleClass('is-quiet', quiet);
 		}
-		const state = paused ? t('statePaused') : replaying ? t('stateReplay') : t('stateLive');
-		els.live.setAttr('title', state);
-		els.pillText.setText(t('statusBar', { n: p.lanes.active(now).length }));
-		setButton(els.pauseBtn, paused ? 'play' : 'pause', paused ? t('resume') : t('pause'));
+		els.live.setAttr('title', paused ? t('statePaused') : replaying ? t('stateReplay') : t('stateLive'));
+		setTextIfChanged(els.pillText, t('statusBar', { n: p.lanes.active(now).length }));
 		if (els.styleSel.value !== s.style) els.styleSel.value = s.style;
-		setButton(els.blurBtn, s.blurNames ? 'eye-off' : 'eye', s.blurNames ? t('blurOff') : t('blurOn'));
-		els.blurBtn.toggleClass('is-active', s.blurNames);
 		root.toggleClass('ap-blur-names', s.blurNames);
-		els.demoBtn.setText(p.demo.running ? t('stopDemo') : t('startDemo'));
+		root.toggleClass('ap-reduce-motion', p.motionReduced);
+		root.toggleClass('has-details', s.monitor.details);
+		els.detailsBtn.setAttr('aria-expanded', String(s.monitor.details));
+		if (s.monitor.collapsed) return;
 
-		this.renderLanes(active.slice(0, MAX_ROWS), now);
+		setTextIfChanged(els.demoLink, p.demo.running ? t('stopDemo') : t('startDemo'));
+		this.renderLanes(p.lanes.active(now, LANE_WINDOW_MS), now);
+		if (!s.monitor.details) return;
 		this.renderFeed(now);
-
-		const recent = p.bus.recent(5 * 60_000);
-		const seen = new Set<string>();
-		const nodes: string[] = [];
-		for (let i = recent.length - 1; i >= 0 && nodes.length < MINI_NODES; i--) {
-			const path = recent[i]?.path;
-			if (path && !seen.has(path)) {
-				seen.add(path);
-				nodes.push(path);
-			}
-		}
-		this.miniNodes = nodes;
-		this.faint = root.win.getComputedStyle(root).getPropertyValue('--text-faint').trim() || '#888888';
+		this.updateMiniNodes();
 		this.updateReplay();
 		this.drawMini(now);
 	}
 
-	/** Per-second update: idle fading, sparklines, time-ago labels. */
+	/** Per-second update: idle fading, busy bars, sparklines, time-ago labels. */
 	tick(now: number): void {
-		if (!this.root || this.plugin.settings.monitor.collapsed) return;
+		const els = this.els;
+		if (!this.root || !els || this.plugin.settings.monitor.collapsed) return;
 		for (const [lane, row] of this.rows) {
 			const st = this.plugin.lanes.lanes.get(lane);
 			if (!st) continue;
-			row.el.toggleClass('ap-idle', now - st.lastTs > IDLE_MS);
-			this.drawSpark(row.spark, st, now);
+			this.setActivity(row, st, now);
+			if (this.details) this.drawSpark(row.spark, st, now);
 		}
-		for (const f of this.feedTimes) f.el.setText(timeAgo(f.ts, now));
-		if (this.els) this.els.pillText.setText(t('statusBar', { n: this.plugin.lanes.active(now).length }));
+		if (this.details) for (const f of this.slots) if (f.id >= 0) setTextIfChanged(f.time, timeAgo(f.ts, now));
+		setTextIfChanged(els.pillText, t('statusBar', { n: this.plugin.lanes.active(now).length }));
 	}
 
-	private renderLanes(lanes: LaneState[], now: number): void {
+	private setActivity(row: Row, lane: LaneState, now: number): void {
+		const age = now - lane.lastTs;
+		row.el.toggleClass('is-busy', age < BUSY_MS && !lane.ended);
+		row.el.toggleClass('ap-idle', age > IDLE_MS);
+	}
+
+	private renderLanes(active: LaneState[], now: number): void {
 		const els = this.els;
 		if (!els) return;
-		els.empty.toggleClass('is-hidden', lanes.length > 0);
-		els.lanes.toggleClass('is-hidden', lanes.length === 0);
-		const keep = new Set(lanes.map((l) => l.lane));
+		const { shown, extra } = splitOverflow(active, this.details ? DETAIL_ROWS : COMPACT_ROWS);
+		els.empty.toggleClass('is-hidden', shown.length > 0);
+		els.lanes.toggleClass('is-hidden', shown.length === 0);
+		els.lanesMore.toggleClass('is-hidden', extra === 0);
+		if (extra) els.lanesMore.setText(t('captionMore', { n: extra }));
+		const keep = new Set(shown.map((l) => l.lane));
 		for (const [k, r] of this.rows) {
 			if (!keep.has(k)) {
 				r.el.remove();
 				this.rows.delete(k);
 			}
 		}
-		for (const lane of lanes) {
+		this.order.forget(keep);
+		this.order.sort(shown, (l) => l.lane).forEach((lane, i) => {
 			const row = this.rows.get(lane.lane) ?? this.createRow(lane.lane);
 			this.updateRow(row, lane);
-			row.el.toggleClass('ap-idle', now - lane.lastTs > IDLE_MS);
-			els.lanes.appendChild(row.el);
-			this.drawSpark(row.spark, lane, now);
-		}
+			this.setActivity(row, lane, now);
+			// Move only when the order really changed: moving restarts CSS animations.
+			const at = els.lanes.children[i] ?? null;
+			if (at !== row.el) els.lanes.insertBefore(row.el, at);
+			if (this.details) this.drawSpark(row.spark, lane, now);
+		});
 	}
 
 	private createRow(lane: string): Row {
 		const el = createDiv({ cls: 'ap-lane', attr: { role: 'listitem' } });
-		const l1 = el.createDiv({ cls: 'ap-lane-line' });
-		l1.createSpan({ cls: 'ap-dot', attr: { 'aria-hidden': 'true' } });
-		const name = l1.createSpan({ cls: 'ap-lane-name' });
-		const badge = l1.createSpan({ cls: 'ap-badge' });
-		const counts = l1.createSpan({ cls: 'ap-counts' });
-		const l2 = el.createDiv({ cls: 'ap-lane-line ap-lane-sub' });
-		const note = l2.createSpan({ cls: 'ap-lane-note' });
-		const spark = l2.createEl('canvas', { cls: 'ap-spark', attr: { role: 'img', 'aria-label': t('sparkTip'), title: t('sparkTip') } });
-		const row = { el, name, badge, counts, note, spark, sig: '' };
+		el.createSpan({ cls: 'ap-dot', attr: { 'aria-hidden': 'true' } });
+		const head = el.createDiv({ cls: 'ap-lane-head' });
+		const name = head.createSpan({ cls: 'ap-lane-name' });
+		const badge = head.createSpan({ cls: 'ap-badge' });
+		const counts = el.createDiv({ cls: 'ap-counts' });
+		const count = (icon: string): [HTMLElement, Text] => {
+			const c = counts.createSpan({ cls: 'ap-count' });
+			setIcon(c.createSpan({ cls: 'ap-count-icon', attr: { 'aria-hidden': 'true' } }), icon);
+			return [c, c.appendChild(c.doc.createTextNode('0'))];
+		};
+		const [readsEl, reads] = count('eye');
+		const [writesEl, writes] = count('pencil');
+		const act = el.createSpan({ cls: 'ap-activity', attr: { 'aria-hidden': 'true' } });
+		for (let i = 0; i < 3; i++) act.createSpan();
+		const noteEl = el.createDiv({ cls: 'ap-lane-note' });
+		const op = opText(noteEl);
+		const spark = el.createEl('canvas', { cls: 'ap-spark', attr: { role: 'img', 'aria-label': t('sparkTip'), title: t('sparkTip') } });
+		const row: Row = { el, name, badge, readsEl, reads, writesEl, writes, ...op, spark, sig: '' };
 		this.rows.set(lane, row);
 		return row;
 	}
@@ -465,74 +577,92 @@ export class Monitor extends Component implements Surface {
 		if (sig === row.sig) return;
 		row.sig = sig;
 		row.el.setCssProps({ '--ap-color': lane.color });
-		const name = lane.sub ? displayName(lane.agent) : lane.label;
-		row.name.setText(name);
+		row.name.setText(lane.sub ? displayName(lane.agent) : lane.label);
 		row.name.setAttr('title', lane.label);
 		const badge = lane.sub ? (lane.subType ?? t('subagent')) : '';
 		row.badge.setText(badge);
 		row.badge.setAttr('title', badge);
 		row.badge.toggleClass('is-hidden', !badge);
-		row.counts.empty();
-		for (const [icon, n, tip] of [['eye', lane.reads, 'readsTip'], ['pencil', lane.writes, 'writesTip']] as const) {
-			const c = row.counts.createSpan({ cls: 'ap-count', attr: { title: t(tip, { n }), 'aria-label': t(tip, { n }) } });
-			setIcon(c.createSpan({ cls: 'ap-count-icon' }), icon);
-			c.appendText(String(n));
+		row.reads.data = String(lane.reads);
+		row.writes.data = String(lane.writes);
+		for (const [el, tip, n] of [
+			[row.readsEl, 'readsTip', lane.reads],
+			[row.writesEl, 'writesTip', lane.writes],
+		] as const) {
+			el.setAttr('title', t(tip, { n }));
+			el.setAttr('aria-label', t(tip, { n }));
 		}
-		row.note.empty();
-		const p = opParts(lane.op, lane.path);
-		row.note.appendText(p.before);
-		if (p.note) row.note.createSpan({ cls: 'ap-note', text: p.note });
-		if (p.after) row.note.appendText(p.after);
-		row.note.setAttr('title', blur ? p.before.trim() : `${p.before}${p.note}${p.after}`);
+		const full = setOpText(row, lane.op, lane.path);
+		row.note.parentElement?.setAttr('title', blur ? row.before.data.trim() : full);
 	}
 
 	private drawSpark(canvas: HTMLCanvasElement, lane: LaneState, now: number): void {
 		const w = canvas.clientWidth;
 		const h = canvas.clientHeight;
 		if (!w || !h) return;
-		const ctx = prepareCanvas(canvas, w, h);
+		const ctx = prepareCanvas(canvas, w, h, this.plugin.animator.caps.dpr);
 		if (!ctx) return;
 		const vals = this.plugin.lanes.spark(lane, now);
-		const max = Math.max(1, ...vals);
+		let max = 1;
+		for (const v of vals) if (v > max) max = v;
 		const bw = w / vals.length;
-		ctx.fillStyle = withAlpha(lane.color, 0.9);
+		ctx.fillStyle = lane.color;
+		ctx.globalAlpha = 0.2;
+		ctx.fillRect(0, h - 1, w, 1);
+		ctx.globalAlpha = 0.85;
 		vals.forEach((v, i) => {
 			if (!v) return;
 			const bh = Math.max(2, (v / max) * (h - 2));
 			ctx.fillRect(i * bw, h - bh, Math.max(1, bw - 0.5), bh);
 		});
-		ctx.fillStyle = withAlpha(lane.color, 0.25);
-		ctx.fillRect(0, h - 1, w, 1);
+		ctx.globalAlpha = 1;
 	}
 
+	/** Recent events in a fixed pool of rows: only rows whose event changed are rewritten. */
 	private renderFeed(now: number): void {
 		const els = this.els;
 		if (!els) return;
-		els.feed.empty();
-		this.feedTimes = [];
 		const evs = this.plugin.bus.recent().slice(-FEED_SIZE).reverse();
-		for (const ev of evs) this.feedItem(els.feed, ev, now);
+		const blur = this.plugin.settings.blurNames;
+		evs.forEach((ev, i) => {
+			const slot = this.slots[i] ?? this.createSlot(els.feed);
+			slot.el.removeClass('is-hidden');
+			setTextIfChanged(slot.time, timeAgo(ev.ts, now));
+			const key = ev.id * 2 + (blur ? 1 : 0);
+			if (slot.id === key) return;
+			slot.id = key;
+			slot.ts = ev.ts;
+			slot.path = ev.path ?? null;
+			slot.el.setCssProps({ '--ap-color': ev.color });
+			slot.agent.setText(ev.label);
+			const sentence = setOpText(slot, ev.op, ev.path);
+			slot.before.data = ` ${slot.before.data}`;
+			slot.el.setAttr('title', blur ? ev.label : `${ev.label} ${sentence}`);
+			slot.el.toggleClass('is-static', !ev.path);
+			slot.el.tabIndex = ev.path ? 0 : -1;
+			slot.el.setAttr('aria-label', ev.path && !blur ? t('openNote', { note: slot.note.textContent ?? '' }) : ev.label);
+		});
+		for (let i = evs.length; i < this.slots.length; i++) {
+			const slot = this.slots[i];
+			if (!slot) continue;
+			slot.el.addClass('is-hidden');
+			slot.id = -1;
+		}
 	}
 
-	private feedItem(parent: HTMLElement, ev: PulseEvent, now: number): void {
-		const p = opParts(ev.op, ev.path);
-		const item = parent.createEl(ev.path ? 'button' : 'div', { cls: 'ap-feed-item', attr: { role: 'listitem' } });
-		item.setCssProps({ '--ap-color': ev.color });
-		const time = item.createSpan({ cls: 'ap-feed-time', text: timeAgo(ev.ts, now) });
-		this.feedTimes.push({ el: time, ts: ev.ts });
-		item.createSpan({ cls: 'ap-dot', attr: { 'aria-hidden': 'true' } });
-		const text = item.createSpan({ cls: 'ap-feed-text' });
-		text.createSpan({ cls: 'ap-feed-agent', text: ev.label });
-		text.appendText(` ${p.before}`);
-		if (p.note) text.createSpan({ cls: 'ap-note', text: p.note });
-		if (p.after) text.appendText(p.after);
-		const blur = this.plugin.settings.blurNames;
-		item.setAttr('title', blur ? ev.label : `${ev.label} ${p.before}${p.note}${p.after}`);
-		if (ev.path) {
-			const path = ev.path;
-			item.setAttr('aria-label', blur ? ev.label : t('openNote', { note: p.note }));
-			item.addEventListener('click', () => this.plugin.openNote(path));
-		}
+	private createSlot(feed: HTMLElement): FeedSlot {
+		const el = feed.createEl('button', { cls: 'ap-feed-item', attr: { role: 'listitem' } });
+		el.createSpan({ cls: 'ap-dot', attr: { 'aria-hidden': 'true' } });
+		const text = el.createSpan({ cls: 'ap-feed-text' });
+		const agent = text.createSpan({ cls: 'ap-feed-agent' });
+		const op = opText(text);
+		const time = el.createSpan({ cls: 'ap-feed-time' });
+		const slot: FeedSlot = { el, time, agent, ...op, id: -1, ts: 0, path: null };
+		el.addEventListener('click', () => {
+			if (slot.path) this.plugin.openNote(slot.path);
+		});
+		this.slots.push(slot);
+		return slot;
 	}
 
 	private updateReplay(): void {
@@ -543,6 +673,7 @@ export class Monitor extends Component implements Surface {
 		setButton(els.playBtn, playing ? 'pause' : 'play', playing ? t('replayPause') : t('replayPlay'));
 		els.playBtn.disabled = !r;
 		els.scrub.disabled = !r;
+		this.root?.toggleClass('is-replay', playing);
 		if (!r) {
 			els.when.setText('');
 			els.when.setAttr('title', t('replayEmpty'));
@@ -553,46 +684,97 @@ export class Monitor extends Component implements Surface {
 		els.scrub.value = String(Math.round(((at - r[0]) / span) * 1000));
 		els.when.setText(timeAgo(at, Date.now()));
 		els.when.setAttr('title', new Date(at).toLocaleTimeString());
-		this.root?.toggleClass('is-replay', playing);
 	}
 
 	// --- mini map (Surface) ---
 
-	private drawMini(now: number): boolean {
-		const canvas = this.els?.mini;
-		if (!canvas || !this.root || this.plugin.settings.monitor.collapsed) return false;
-		const w = canvas.clientWidth;
-		const h = canvas.clientHeight;
-		if (!w || !h) return false;
-		const ctx = prepareCanvas(canvas, w, h);
-		if (!ctx) return false;
+	private updateMiniNodes(): void {
+		const recent = this.plugin.bus.recent(5 * 60_000);
+		const seen = new Set<string>();
+		const nodes: string[] = [];
+		for (let i = recent.length - 1; i >= 0 && nodes.length < MINI_NODES; i--) {
+			const path = recent[i]?.path;
+			if (path && !seen.has(path)) {
+				seen.add(path);
+				nodes.push(path);
+			}
+		}
+		const key = nodes.join('\n');
+		if (key !== this.miniKey) {
+			this.miniKey = key;
+			this.miniNodes = nodes;
+			this.miniDirty = true;
+		}
+	}
+
+	private miniProject = (path: string, out: Pt): boolean => {
+		let n = this.miniCache.get(path);
+		if (!n) {
+			if (this.miniCache.size > 2000) this.miniCache.clear();
+			n = miniNorm(path);
+			this.miniCache.set(path, n);
+		}
+		out.x = n.x * this.miniW;
+		out.y = n.y * this.miniH;
+		return true;
+	};
+
+	/** Static layer (notes and their links) is rendered once per change, then stamped each frame. */
+	private renderMiniBg(w: number, h: number, dpr: number): HTMLCanvasElement | null {
+		const root = this.root;
+		if (!root) return null;
+		if (!this.miniDirty && this.miniDpr === dpr && this.miniBg) return this.miniBg;
+		this.miniDirty = false;
+		this.miniDpr = dpr;
+		if (!this.faint) this.faint = root.win.getComputedStyle(root).getPropertyValue('--text-faint').trim() || '#888888';
+		const bg = (this.miniBg ??= createEl('canvas'));
+		const ctx = prepareCanvas(bg, w, h, dpr);
+		if (!ctx) return null;
 		const links = this.plugin.app.metadataCache.resolvedLinks;
-		const pts = this.miniNodes.map((p) => ({ p, pt: miniPos(p, w, h) }));
+		const pts = this.miniNodes.map((path) => {
+			const pt = { x: 0, y: 0 };
+			this.miniProject(path, pt);
+			return { path, pt };
+		});
 		ctx.strokeStyle = this.faint;
 		ctx.globalAlpha = 0.35;
 		ctx.lineWidth = 0.6;
+		ctx.beginPath();
 		for (let i = 0; i < pts.length; i++) {
 			for (let j = i + 1; j < pts.length; j++) {
 				const A = pts[i];
 				const B = pts[j];
-				if (A && B && (links[A.p]?.[B.p] || links[B.p]?.[A.p])) {
-					ctx.beginPath();
+				if (A && B && (links[A.path]?.[B.path] || links[B.path]?.[A.path])) {
 					ctx.moveTo(A.pt.x, A.pt.y);
 					ctx.lineTo(B.pt.x, B.pt.y);
-					ctx.stroke();
 				}
 			}
 		}
+		ctx.stroke();
 		ctx.globalAlpha = 0.8;
 		ctx.fillStyle = this.faint;
+		ctx.beginPath();
 		for (const { pt } of pts) {
-			ctx.beginPath();
+			ctx.moveTo(pt.x + 1.8, pt.y);
 			ctx.arc(pt.x, pt.y, 1.8, 0, Math.PI * 2);
-			ctx.fill();
 		}
+		ctx.fill();
 		ctx.globalAlpha = 1;
+		return bg;
+	}
+
+	private drawMini(now: number): boolean {
+		const canvas = this.els?.mini;
+		const w = this.miniW;
+		const h = this.miniH;
+		if (!canvas || !this.root || !this.details || this.plugin.settings.monitor.collapsed || !w || !h) return false;
+		const caps = this.plugin.animator.caps;
+		const bg = this.renderMiniBg(w, h, caps.dpr);
+		const ctx = prepareCanvas(canvas, w, h, caps.dpr);
+		if (!ctx || !bg) return false;
+		ctx.drawImage(bg, 0, 0, w, h);
 		const scene = this.plugin.scene;
-		drawScene(ctx, scene, (path) => miniPos(path, w, h), now, { unit: 0.6 });
+		drawScene(ctx, scene, this.miniProject, now, { unit: 0.6, caps });
 		return scene.alive(now);
 	}
 

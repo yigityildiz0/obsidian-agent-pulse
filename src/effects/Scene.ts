@@ -25,6 +25,7 @@ export interface Fx {
 }
 
 export interface HeatCell {
+	path: string;
 	v: number;
 	t: number;
 	color: string;
@@ -54,6 +55,8 @@ export class Scene {
 	readonly heat = new Map<string, HeatCell>();
 	readonly sets = new Map<string, SetPoint[]>();
 	private seq = 0;
+	/** Slots in use, set by the quality tier (<= MAX_PARTICLES). */
+	private cap = MAX_PARTICLES;
 
 	constructor(public opts: StyleOpts) {
 		for (let i = 0; i < MAX_PARTICLES; i++) {
@@ -90,7 +93,7 @@ export class Scene {
 
 		const cell = this.heat.get(ev.path);
 		const v = cell ? this.heatAt(cell, now) : 0;
-		this.heat.set(ev.path, { v: Math.min(HEAT_MAX, v + (fx.strong ? 1.6 : 1)), t: now, color: ev.color });
+		this.heat.set(ev.path, { path: ev.path, v: Math.min(HEAT_MAX, v + (fx.strong ? 1.6 : 1)), t: now, color: ev.color });
 
 		const set = (this.sets.get(ev.lane) ?? []).filter((p) => p.path !== ev.path && now - p.t < this.setFadeMs);
 		set.push({ path: ev.path, t: now, color: ev.color });
@@ -98,10 +101,17 @@ export class Scene {
 		this.sets.set(ev.lane, set);
 	}
 
-	/** Free slot, or recycle the oldest effect when all 160 are busy. */
+	/** Limit live effects (quality tier); slots past the cap are switched off. */
+	setCap(n: number): void {
+		this.cap = Math.max(1, Math.min(MAX_PARTICLES, Math.floor(n)));
+		for (let i = this.cap; i < this.pool.length; i++) (this.pool[i] as Fx).active = false;
+	}
+
+	/** Free slot, or recycle the oldest effect when every slot under the cap is busy. */
 	private claim(now: number): Fx {
 		let oldest: Fx | undefined;
-		for (const fx of this.pool) {
+		for (let i = 0; i < this.cap; i++) {
+			const fx = this.pool[i] as Fx;
 			if (!fx.active || now - fx.t0 > fx.dur) return fx;
 			if (!oldest || fx.t0 < oldest.t0) oldest = fx;
 		}

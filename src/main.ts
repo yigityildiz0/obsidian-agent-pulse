@@ -7,6 +7,7 @@ import { PulseBus, type PulseEvent } from './bus';
 import { colorFor as computeColor, parseCssColor, toHex } from './colors';
 import { Demo } from './demo';
 import { Animator } from './effects/Animator';
+import type { QualityPref } from './effects/quality';
 import { Scene, type StyleName, type StyleOpts } from './effects/Scene';
 import { LANGS, resolveLang, setLang, t } from './i18n';
 import { LaneTracker } from './lanes';
@@ -14,6 +15,7 @@ import { OverlayManager } from './overlays/OverlayManager';
 import { globToRegExp, isExcluded, parseLine, type Op, type ProtocolEvent } from './protocol';
 import { FileTail } from './sources/FileTail';
 import { DEFAULTS, mergeSettings, type PulseSettings } from './settings';
+import { throttle, type Throttled } from './ui/limits';
 import { Monitor } from './ui/Monitor';
 import { PulseSettingTab, openHookModal } from './ui/SettingsTab';
 
@@ -23,6 +25,8 @@ const HISTORY_BYTES = 256 * 1024;
 /** Vault events wait this long so a slower agent report for the same file can suppress them. */
 const VAULT_DELAY_MS = 700;
 const VAULT_EXTS = new Set(['md', 'canvas', 'base']);
+/** Monitor, captions and status bar refresh at most this often (4 Hz). */
+const UI_MS = 250;
 
 export interface AgentPulseApi {
 	version: 1;
@@ -38,7 +42,7 @@ export default class AgentPulsePlugin extends Plugin {
 	bus!: PulseBus;
 	lanes = new LaneTracker();
 	scene!: Scene;
-	animator = new Animator();
+	animator!: Animator;
 	overlays!: OverlayManager;
 	monitor!: Monitor;
 	demo!: Demo;
@@ -47,7 +51,7 @@ export default class AgentPulsePlugin extends Plugin {
 	private vaultBase: string | null = null;
 	private tails: FileTail[] = [];
 	private pollTimer = 0;
-	private uiTimer = 0;
+	private ui: Throttled | null = null;
 	private vaultTimers = new Set<number>();
 	private claims = new Map<string, number>();
 	private excludeRes: RegExp[] = [];
@@ -74,8 +78,23 @@ export default class AgentPulsePlugin extends Plugin {
 		mql.addEventListener('change', onMotion);
 		this.register(() => mql.removeEventListener('change', onMotion));
 
+		const nav = navigator as Navigator & { deviceMemory?: number };
+		this.animator = new Animator(this.settings.quality, { cores: nav.hardwareConcurrency, memoryGb: nav.deviceMemory }, () => this.applyQuality());
 		this.scene = new Scene(this.styleOpts());
+		this.applyQuality();
 		this.register(() => this.animator.destroy());
+		this.registerDomEvent(activeDocument, 'visibilitychange', () => {
+			if (!activeDocument.hidden) this.animator.kick();
+		});
+		this.ui = throttle(
+			() => {
+				this.monitor.refresh();
+				this.overlays.renderCaptions(Date.now());
+				this.updateStatus();
+			},
+			UI_MS,
+			{ set: (cb, ms) => window.setTimeout(cb, ms), clear: (id) => window.clearTimeout(id), now: () => Date.now() },
+		);
 		this.bus = new PulseBus({
 			colorFor: (a, s) => this.colorFor(a, s),
 			label: (a, st, s) => laneLabel(a, st, s),
@@ -120,7 +139,7 @@ export default class AgentPulsePlugin extends Plugin {
 		this.registerInterval(window.setInterval(() => this.tick(), 1000));
 		this.register(() => {
 			this.stopSources();
-			window.clearTimeout(this.uiTimer);
+			this.ui?.cancel();
 			for (const id of this.vaultTimers) window.clearTimeout(id);
 			this.vaultTimers.clear();
 		});
@@ -238,6 +257,7 @@ export default class AgentPulsePlugin extends Plugin {
 		this.background = this.readBackground();
 		this.colorCache.clear();
 		this.lanes.recolor((a, s) => this.colorFor(a, s));
+		this.monitor.onThemeChange();
 		this.scheduleUi();
 	}
 
@@ -252,11 +272,34 @@ export default class AgentPulsePlugin extends Plugin {
 
 	styleOpts(): StyleOpts {
 		const s = this.settings;
-		return { name: s.style, durationMs: s.durationMs, intensity: s.intensity, maxLanes: s.maxLanes, reducedMotion: this.reducedMotion };
+		return { name: s.style, durationMs: s.durationMs, intensity: s.intensity, maxLanes: s.maxLanes, reducedMotion: this.motionReduced };
+	}
+
+	/** System preference or the plugin setting. */
+	get motionReduced(): boolean {
+		return this.reducedMotion || this.settings.reduceMotion;
 	}
 
 	applyStyle(): void {
 		if (this.scene) this.scene.opts = this.styleOpts();
+	}
+
+	/** Tier changed (auto governor or setting): cap live effects. Pixel ratio and trail detail are read per frame. */
+	private applyQuality(): void {
+		this.scene.setCap(this.animator.caps.particles);
+	}
+
+	setQuality(pref: QualityPref): void {
+		this.settings.quality = pref;
+		this.animator.setQuality(pref);
+		void this.saveSettings();
+	}
+
+	setReduceMotion(on: boolean): void {
+		this.settings.reduceMotion = on;
+		this.applyStyle();
+		void this.saveSettings();
+		this.scheduleUi();
 	}
 
 	setStyle(name: StyleName): void {
@@ -309,14 +352,9 @@ export default class AgentPulsePlugin extends Plugin {
 
 	// --- UI glue ---
 
+	/** Batch UI work: many events in a burst become one refresh, at most 4 per second. */
 	scheduleUi(): void {
-		if (this.uiTimer) return;
-		this.uiTimer = window.setTimeout(() => {
-			this.uiTimer = 0;
-			this.monitor.refresh();
-			this.overlays.renderCaptions(Date.now());
-			this.updateStatus();
-		}, 120);
+		this.ui?.();
 	}
 
 	private tick(): void {

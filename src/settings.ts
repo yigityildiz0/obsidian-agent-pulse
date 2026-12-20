@@ -1,9 +1,12 @@
 import type { LangPref } from './i18n';
 import { STYLES, type StyleName } from './effects/Scene';
+import { QUALITY_PREFS, type QualityPref } from './effects/quality';
 
 export interface MonitorGeom {
 	open: boolean;
 	collapsed: boolean;
+	/** Mini map, recent events and replay bar are shown. */
+	details: boolean;
 	x: number;
 	y: number;
 	w: number;
@@ -20,6 +23,8 @@ export interface PulseSettings {
 	durationMs: number;
 	intensity: number;
 	maxLanes: number;
+	quality: QualityPref;
+	reduceMotion: boolean;
 	captions: boolean;
 	captionCompact: boolean;
 	captionPinned: boolean;
@@ -38,6 +43,8 @@ export const DEFAULTS: PulseSettings = {
 	durationMs: 1800,
 	intensity: 1,
 	maxLanes: 6,
+	quality: 'auto',
+	reduceMotion: false,
 	captions: true,
 	captionCompact: false,
 	captionPinned: false,
@@ -45,7 +52,7 @@ export const DEFAULTS: PulseSettings = {
 	colorOverrides: {},
 	blurNames: false,
 	exclude: [],
-	monitor: { open: false, collapsed: false, x: -1, y: -1, w: 380, h: 480 },
+	monitor: { open: false, collapsed: false, details: false, x: -1, y: -1, w: 380, h: 480 },
 };
 
 const clampNum = (v: unknown, lo: number, hi: number, d: number) =>
@@ -64,6 +71,8 @@ export function mergeSettings(raw: unknown): PulseSettings {
 		durationMs: clampNum(o.durationMs, 400, 6000, DEFAULTS.durationMs),
 		intensity: clampNum(o.intensity, 0.2, 1.5, DEFAULTS.intensity),
 		maxLanes: Math.round(clampNum(o.maxLanes, 1, 12, DEFAULTS.maxLanes)),
+		quality: QUALITY_PREFS.includes(o.quality as QualityPref) ? (o.quality as QualityPref) : DEFAULTS.quality,
+		reduceMotion: bool(o.reduceMotion, DEFAULTS.reduceMotion),
 		captions: bool(o.captions, DEFAULTS.captions),
 		captionCompact: bool(o.captionCompact, DEFAULTS.captionCompact),
 		captionPinned: bool(o.captionPinned, DEFAULTS.captionPinned),
@@ -74,6 +83,7 @@ export function mergeSettings(raw: unknown): PulseSettings {
 		monitor: {
 			open: bool(m.open, DEFAULTS.monitor.open),
 			collapsed: bool(m.collapsed, DEFAULTS.monitor.collapsed),
+			details: bool(m.details, DEFAULTS.monitor.details),
 			x: clampNum(m.x, -1, 100_000, DEFAULTS.monitor.x),
 			y: clampNum(m.y, -1, 100_000, DEFAULTS.monitor.y),
 			w: clampNum(m.w, 240, 4000, DEFAULTS.monitor.w),

@@ -4,11 +4,17 @@
  */
 import type { Projector } from '../effects/draw';
 
+/** Created once per view. `begin` reads the renderer state for one frame; `project` then maps paths without allocating. */
+export interface ViewProjector {
+	/** False when the renderer API is not there (yet). */
+	begin(w: number, h: number): boolean;
+	project: Projector;
+}
+
 export interface Adapter {
 	/** Element the renderer draws into (its box is where pulses are drawn). */
 	surface(view: unknown): HTMLElement | null;
-	/** Path → point in surface CSS pixels, or null if the renderer API is not there. */
-	projector(view: unknown, w: number, h: number): Projector | null;
+	projector(view: unknown): ViewProjector;
 }
 
 function prop(o: unknown, k: string): unknown {
@@ -47,24 +53,44 @@ export const coreGraphAdapter: Adapter = {
 	surface(view) {
 		return asElement(prop(prop(view, 'renderer'), 'interactiveEl'));
 	},
-	projector(view, w, h) {
-		const r = prop(view, 'renderer');
-		const nodes = prop(r, 'nodes');
-		const panX = prop(r, 'panX');
-		const panY = prop(r, 'panY');
-		const scale = prop(r, 'scale');
-		const rw = prop(r, 'width');
-		const rh = prop(r, 'height');
-		if (!Array.isArray(nodes) || !num(panX) || !num(panY) || !num(scale) || !num(rw) || !num(rh) || rw <= 0 || rh <= 0) return null;
-		const idx = indexOf(nodes);
-		return (path) => {
-			const i = idx.get(path);
-			if (i === undefined) return null;
-			const n: unknown = nodes[i];
-			const x = prop(n, 'x');
-			const y = prop(n, 'y');
-			if (!num(x) || !num(y)) return null;
-			return { x: ((panX + x * scale) * w) / rw, y: ((panY + y * scale) * h) / rh };
+	projector(view) {
+		let nodes: unknown[] = [];
+		let idx = new Map<string, number>();
+		let fx = 0;
+		let fy = 0;
+		let ox = 0;
+		let oy = 0;
+		let scale = 1;
+		return {
+			begin(w, h) {
+				const r = prop(view, 'renderer');
+				const n = prop(r, 'nodes');
+				const panX = prop(r, 'panX');
+				const panY = prop(r, 'panY');
+				const sc = prop(r, 'scale');
+				const rw = prop(r, 'width');
+				const rh = prop(r, 'height');
+				if (!Array.isArray(n) || !num(panX) || !num(panY) || !num(sc) || !num(rw) || !num(rh) || rw <= 0 || rh <= 0) return false;
+				nodes = n;
+				idx = indexOf(n);
+				scale = sc;
+				fx = w / rw;
+				fy = h / rh;
+				ox = panX;
+				oy = panY;
+				return true;
+			},
+			project(path, out) {
+				const i = idx.get(path);
+				if (i === undefined) return false;
+				const n: unknown = nodes[i];
+				const x = prop(n, 'x');
+				const y = prop(n, 'y');
+				if (!num(x) || !num(y)) return false;
+				out.x = (ox + x * scale) * fx;
+				out.y = (oy + y * scale) * fy;
+				return true;
+			},
 		};
 	},
 };
@@ -74,25 +100,41 @@ export const galaxyAdapter: Adapter = {
 	surface(view) {
 		return asElement(prop(prop(prop(prop(view, 'controller'), 'renderer'), 'renderer'), 'domElement'));
 	},
-	projector(view, w, h) {
-		const r = prop(prop(view, 'controller'), 'renderer');
-		const projectNode = prop(r, 'projectNode');
-		const nodes = prop(prop(r, 'data'), 'nodes');
-		if (typeof projectNode !== 'function' || !Array.isArray(nodes)) return null;
-		const idx = indexOf(nodes);
-		return (path) => {
-			const i = idx.get(path);
-			if (i === undefined) return null;
-			let res: unknown;
-			try {
-				res = (projectNode as (i: number, w: number, h: number) => unknown).call(r, i, w, h);
-			} catch {
-				return null;
-			}
-			if (prop(res, 'visible') === false || prop(res, 'behind') === true) return null;
-			const x = Array.isArray(res) ? (res[0] as unknown) : prop(res, 'x');
-			const y = Array.isArray(res) ? (res[1] as unknown) : prop(res, 'y');
-			return num(x) && num(y) ? { x, y } : null;
+	projector(view) {
+		let r: unknown = null;
+		let projectNode: ((i: number, w: number, h: number) => unknown) | null = null;
+		let idx = new Map<string, number>();
+		let W = 0;
+		let H = 0;
+		return {
+			begin(w, h) {
+				r = prop(prop(view, 'controller'), 'renderer');
+				const pn = prop(r, 'projectNode');
+				const nodes = prop(prop(r, 'data'), 'nodes');
+				if (typeof pn !== 'function' || !Array.isArray(nodes)) return false;
+				projectNode = pn as (i: number, w: number, h: number) => unknown;
+				idx = indexOf(nodes);
+				W = w;
+				H = h;
+				return true;
+			},
+			project(path, out) {
+				const i = idx.get(path);
+				if (i === undefined || !projectNode) return false;
+				let res: unknown;
+				try {
+					res = projectNode.call(r, i, W, H);
+				} catch {
+					return false;
+				}
+				if (prop(res, 'visible') === false || prop(res, 'behind') === true) return false;
+				const x = Array.isArray(res) ? (res[0] as unknown) : prop(res, 'x');
+				const y = Array.isArray(res) ? (res[1] as unknown) : prop(res, 'y');
+				if (!num(x) || !num(y)) return false;
+				out.x = x;
+				out.y = y;
+				return true;
+			},
 		};
 	},
 };

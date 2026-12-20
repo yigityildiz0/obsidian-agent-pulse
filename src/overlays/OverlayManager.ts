@@ -3,7 +3,7 @@ import { prepareCanvas, type Surface } from '../effects/Animator';
 import { drawScene } from '../effects/draw';
 import type AgentPulsePlugin from '../main';
 import { CaptionStrip } from '../ui/Caption';
-import { ADAPTERS, CAPTION_TYPES, type Adapter } from './adapters';
+import { ADAPTERS, CAPTION_TYPES, type Adapter, type ViewProjector } from './adapters';
 
 /** Wait this long for a renderer to appear before declaring a view "limited". */
 const PROBE_GRACE_MS = 4000;
@@ -21,12 +21,20 @@ class Attachment implements Surface {
 	readonly caption: CaptionStrip;
 	private canvas: HTMLCanvasElement | null = null;
 	private adapter: Adapter | null;
+	private proj: ViewProjector | null = null;
 	private limited = false;
 	private dirty = false;
 	private born = Date.now();
-	private lastPos = '';
 	private unregister: () => void;
 	private undoHosts: (() => void)[] = [];
+	// Layout cache: filled by observers, never read per frame.
+	private surf: HTMLElement | null = null;
+	private w = 0;
+	private h = 0;
+	private posDirty = true;
+	private visible = true;
+	private observers: { disconnect(): void }[] = [];
+	private unlisten: (() => void) | null = null;
 
 	constructor(
 		private readonly plugin: AgentPulsePlugin,
@@ -38,61 +46,117 @@ class Attachment implements Surface {
 		this.undoHosts.push(ensurePositioned(this.view.containerEl));
 		this.caption = new CaptionStrip(this.view.containerEl, plugin);
 		this.adapter = native ? null : (ADAPTERS[type] ?? null);
-		if (this.adapter) this.canvas = createEl('canvas', { cls: 'ap-overlay', attr: { 'aria-hidden': 'true' } });
+		if (this.adapter) {
+			this.canvas = createEl('canvas', { cls: 'ap-overlay', attr: { 'aria-hidden': 'true' } });
+			this.proj = this.adapter.projector(this.view);
+		}
 		this.unregister = plugin.animator.add(this);
+	}
+
+	/** Watch the renderer surface: size via ResizeObserver, visibility via IntersectionObserver, offset on scroll. */
+	private observe(surf: HTMLElement | null): void {
+		this.unobserve();
+		this.surf = surf;
+		const canvas = this.canvas;
+		const parent = surf?.parentElement;
+		if (!surf || !parent || !canvas) return;
+		if (canvas.parentElement !== parent || canvas.previousElementSibling !== surf) {
+			surf.insertAdjacentElement('afterend', canvas);
+			this.undoHosts.push(ensurePositioned(parent));
+		}
+		this.w = surf.clientWidth;
+		this.h = surf.clientHeight;
+		this.posDirty = true;
+		this.visible = true;
+		const win = surf.win as typeof window;
+		const ro = new win.ResizeObserver(() => {
+			this.w = surf.clientWidth;
+			this.h = surf.clientHeight;
+			this.posDirty = true;
+			this.plugin.animator.kick();
+		});
+		ro.observe(surf);
+		ro.observe(parent);
+		const io = new win.IntersectionObserver((entries) => {
+			const last = entries[entries.length - 1];
+			if (!last) return;
+			this.visible = last.isIntersecting;
+			if (this.visible) this.plugin.animator.kick();
+		});
+		io.observe(surf);
+		this.observers.push(ro, io);
+		const onScroll = () => (this.posDirty = true);
+		parent.addEventListener('scroll', onScroll, { passive: true });
+		this.unlisten = () => parent.removeEventListener('scroll', onScroll);
+	}
+
+	private unobserve(): void {
+		for (const o of this.observers) o.disconnect();
+		this.observers = [];
+		this.unlisten?.();
+		this.unlisten = null;
+	}
+
+	private placeCanvas(canvas: HTMLCanvasElement, surf: HTMLElement): void {
+		const parent = surf.parentElement;
+		if (!parent) return;
+		const pr = parent.getBoundingClientRect();
+		const sr = surf.getBoundingClientRect();
+		const x = sr.left - pr.left - parent.clientLeft + parent.scrollLeft;
+		const y = sr.top - pr.top - parent.clientTop + parent.scrollTop;
+		canvas.setCssProps({ '--ap-x': `${x}px`, '--ap-y': `${y}px`, '--ap-w': `${this.w}px`, '--ap-h': `${this.h}px` });
+		this.posDirty = false;
+	}
+
+	private clear(canvas: HTMLCanvasElement): void {
+		if (!this.dirty) return;
+		canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
+		this.dirty = false;
 	}
 
 	draw(now: number): boolean {
 		const canvas = this.canvas;
-		if (!canvas || !this.adapter || this.limited) return false;
+		const proj = this.proj;
+		if (!canvas || !proj || !this.adapter || this.limited) return false;
 		if (this.leaf.view !== this.view) {
 			this.plugin.overlays.refresh();
 			return false;
 		}
 		const scene = this.plugin.scene;
 		if (!scene.alive(now)) {
-			if (this.dirty) {
-				canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
-				this.dirty = false;
-			}
+			this.clear(canvas);
 			return false;
 		}
-		if (!this.view.containerEl.isShown()) return false;
-
 		const surf = this.adapter.surface(this.view);
-		const w = surf?.clientWidth ?? 0;
-		const h = surf?.clientHeight ?? 0;
-		const project = surf && w > 0 && h > 0 ? this.adapter.projector(this.view, w, h) : null;
-		const parent = surf?.parentElement;
-		if (!surf || !project || !parent) {
-			if (now - this.born > PROBE_GRACE_MS) {
-				this.limited = true;
-				canvas.remove();
-				this.plugin.notifyLimited();
-			}
+		if (surf !== this.surf) this.observe(surf);
+		if (!surf) {
+			// Only probe for "limited" while the view is on screen; a background tab is not a failure.
+			if (this.view.containerEl.isShown() && now - this.born > PROBE_GRACE_MS) this.markLimited(canvas);
 			return false;
 		}
-		if (canvas.parentElement !== parent) {
-			surf.insertAdjacentElement('afterend', canvas);
-			this.undoHosts.push(ensurePositioned(parent));
+		if (!this.visible || this.w <= 0 || this.h <= 0) return false;
+		if (!proj.begin(this.w, this.h)) {
+			if (now - this.born > PROBE_GRACE_MS) this.markLimited(canvas);
+			return false;
 		}
-		const pr = parent.getBoundingClientRect();
-		const sr = surf.getBoundingClientRect();
-		const pos = `${sr.left - pr.left - parent.clientLeft + parent.scrollLeft}|${sr.top - pr.top - parent.clientTop + parent.scrollTop}|${w}|${h}`;
-		if (pos !== this.lastPos) {
-			this.lastPos = pos;
-			const [x, y] = pos.split('|');
-			canvas.setCssProps({ '--ap-x': `${x}px`, '--ap-y': `${y}px`, '--ap-w': `${w}px`, '--ap-h': `${h}px` });
-		}
-		const ctx = prepareCanvas(canvas, w, h);
+		if (this.posDirty) this.placeCanvas(canvas, surf);
+		const ctx = prepareCanvas(canvas, this.w, this.h, this.plugin.animator.caps.dpr);
 		if (!ctx) return false;
-		drawScene(ctx, scene, project, now, { unit: 1 });
+		drawScene(ctx, scene, proj.project, now, { unit: 1, caps: this.plugin.animator.caps });
 		this.dirty = true;
 		return true;
 	}
 
+	private markLimited(canvas: HTMLCanvasElement): void {
+		this.limited = true;
+		this.unobserve();
+		canvas.remove();
+		this.plugin.notifyLimited();
+	}
+
 	destroy(): void {
 		this.unregister();
+		this.unobserve();
 		this.canvas?.remove();
 		this.caption.destroy();
 		for (const undo of this.undoHosts) undo();

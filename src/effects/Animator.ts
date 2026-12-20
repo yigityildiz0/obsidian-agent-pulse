@@ -1,13 +1,34 @@
 /** One requestAnimationFrame loop for all surfaces. It runs only while something animates. */
+import { capsFor, QualityGovernor, type Hardware, type QualityCaps, type QualityPref } from './quality';
 
 export interface Surface {
 	/** Draw one frame; return true while more frames are needed. */
 	draw(now: number): boolean;
 }
 
+/** Frame gaps longer than this are pauses (idle, hidden window), not slow frames. */
+const GAP_MS = 250;
+
 export class Animator {
+	readonly quality: QualityGovernor;
+	caps: QualityCaps;
 	private surfaces = new Set<Surface>();
 	private raf = 0;
+	private lastTs = 0;
+
+	constructor(
+		pref: QualityPref = 'auto',
+		hw: Hardware = {},
+		private readonly onTier: () => void = () => {},
+	) {
+		this.quality = new QualityGovernor(pref, hw);
+		this.caps = capsFor(this.quality.tier, window.devicePixelRatio);
+	}
+
+	setQuality(pref: QualityPref): void {
+		this.quality.setPref(pref);
+		this.retier();
+	}
 
 	add(s: Surface): () => void {
 		this.surfaces.add(s);
@@ -18,8 +39,21 @@ export class Animator {
 		if (!this.raf) this.raf = window.requestAnimationFrame(this.frame);
 	}
 
-	private frame = (): void => {
+	private retier(): void {
+		this.caps = capsFor(this.quality.tier, window.devicePixelRatio);
+		this.onTier();
+	}
+
+	private frame = (ts: number): void => {
 		this.raf = 0;
+		const dt = this.lastTs ? ts - this.lastTs : 0;
+		this.lastTs = ts;
+		if (dt > GAP_MS) this.quality.reset();
+		else if (dt > 0 && this.quality.sample(dt, ts)) this.retier();
+		if (activeDocument.hidden) {
+			this.stop();
+			return;
+		}
 		const now = Date.now();
 		let more = false;
 		for (const s of this.surfaces) {
@@ -31,7 +65,13 @@ export class Animator {
 			}
 		}
 		if (more) this.raf = window.requestAnimationFrame(this.frame);
+		else this.stop();
 	};
+
+	private stop(): void {
+		this.lastTs = 0;
+		this.quality.reset();
+	}
 
 	destroy(): void {
 		if (this.raf) window.cancelAnimationFrame(this.raf);
@@ -40,9 +80,9 @@ export class Animator {
 	}
 }
 
-/** Resize a canvas backing store for the device pixel ratio; returns the 2D context ready for CSS-pixel drawing. */
-export function prepareCanvas(canvas: HTMLCanvasElement, w: number, h: number): CanvasRenderingContext2D | null {
-	const dpr = Math.min(3, canvas.win?.devicePixelRatio || window.devicePixelRatio || 1);
+/** Resize a canvas backing store for the (capped) pixel ratio; returns the 2D context ready for CSS-pixel drawing. */
+export function prepareCanvas(canvas: HTMLCanvasElement, w: number, h: number, maxDpr = 2): CanvasRenderingContext2D | null {
+	const dpr = Math.max(1, Math.min(maxDpr, canvas.win?.devicePixelRatio || window.devicePixelRatio || 1));
 	const bw = Math.max(1, Math.round(w * dpr));
 	const bh = Math.max(1, Math.round(h * dpr));
 	if (canvas.width !== bw) canvas.width = bw;
