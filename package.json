@@ -1,6 +1,6 @@
 {
 	"name": "agent-pulse",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"description": "Watch AI coding agents read and write your vault live.",
 	"main": "main.js",
 	"type": "module",

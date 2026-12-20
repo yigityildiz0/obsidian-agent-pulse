@@ -18,6 +18,7 @@ interface Walker {
 /** Simulated agents walking real linked notes. Events go through the normal bus; nothing is written. */
 export class Demo {
 	running = false;
+	private t0 = 0;
 	private timers = new Set<number>();
 
 	constructor(
@@ -60,7 +61,7 @@ export class Demo {
 		];
 
 		this.running = true;
-		const t0 = Date.now();
+		const t0 = (this.t0 = Date.now());
 		const ev = (w: Walker, op: Op, path?: string): ProtocolEvent => {
 			const e: ProtocolEvent = { v: 1, ts: Date.now(), agent: w.agent, session: 'demo', op, tool: w.tool };
 			if (w.sub) e.sub = w.sub;
@@ -87,6 +88,11 @@ export class Demo {
 		for (const w of walkers) this.later(() => step(w), w.startAt);
 		this.later(() => this.stop(), DEMO_MS + 500);
 		return true;
+	}
+
+	/** Milliseconds since start, clamped to the demo length. 0 before the first run. */
+	elapsed(): number {
+		return this.t0 ? Math.min(DEMO_MS, Date.now() - this.t0) : 0;
 	}
 
 	private later(fn: () => void, ms: number): void {

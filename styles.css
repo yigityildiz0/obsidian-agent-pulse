@@ -312,7 +312,7 @@
 }
 
 .ap-mon-title {
-	flex: 1 1 auto;
+	flex: 0 1 auto;
 	min-width: 0;
 	font-weight: var(--font-semibold);
 	white-space: nowrap;
@@ -323,7 +323,8 @@
 .ap-mon-controls {
 	display: flex;
 	align-items: center;
-	flex: none;
+	flex: 1 1 auto;
+	justify-content: flex-end;
 	gap: var(--size-4-1);
 	min-width: 0;
 	margin-left: auto;
@@ -335,8 +336,9 @@
 }
 
 .ap-style-select {
-	max-width: 9em;
-	min-width: 0;
+	flex: 0 1 auto;
+	max-width: 12em;
+	min-width: 5em;
 	font-size: var(--font-ui-small);
 	height: auto;
 	padding-top: var(--size-2-1);
@@ -528,14 +530,35 @@
 
 .ap-empty {
 	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
+	flex-direction: column;
+	align-items: center;
 	justify-content: center;
-	gap: var(--size-2-2) var(--size-4-2);
+	gap: var(--size-4-3);
+	min-height: 160px;
 	padding: var(--size-4-6) var(--size-4-3);
 	color: var(--text-muted);
 	text-align: center;
 	overflow-wrap: anywhere;
+}
+
+.ap-empty-icon {
+	display: inline-flex;
+	--icon-size: 28px;
+	color: var(--text-faint);
+}
+
+.ap-empty .ap-link {
+	display: inline-flex;
+	padding: var(--size-2-3) var(--size-4-4);
+	border-radius: var(--radius-m);
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+
+.ap-empty .ap-link:hover,
+.ap-empty .ap-link:focus-visible {
+	background: var(--interactive-accent-hover);
+	text-decoration: none;
 }
 
 /* details: mini map + recent events (opt-in) */
@@ -620,7 +643,7 @@
 	white-space: nowrap;
 }
 
-/* footer: details disclosure, replay bar when details are open */
+/* footer: details disclosure + replay bar, always visible */
 
 .ap-mon-footer {
 	display: flex;
@@ -664,15 +687,11 @@
 }
 
 .ap-replay {
-	display: none;
+	display: flex;
 	flex: 1 1 auto;
 	align-items: center;
 	gap: var(--size-4-2);
 	min-width: 0;
-}
-
-.ap-monitor.has-details .ap-replay {
-	display: flex;
 }
 
 .ap-scrub {
@@ -772,7 +791,7 @@
 /* Footer with replay controls needs about 340 px in long locales (tr, ru, de). */
 @container (max-width: 340px) {
 	.ap-when,
-	.ap-monitor.has-details .ap-details-label {
+	.ap-details-label {
 		display: none;
 	}
 }
@@ -784,7 +803,7 @@
 		display: none;
 	}
 	.ap-style-select {
-		max-width: 7.5em;
+		max-width: 9em;
 	}
 }
 
@@ -933,4 +952,108 @@
 
 .ap-reduce-motion .ap-lane.is-busy .ap-activity > span {
 	transform: scaleY(0.75);
+}
+
+/* demo strip: visible only while a demo runs or has finished */
+
+.ap-demo {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-4-2) var(--size-4-3);
+	padding: var(--size-4-2) var(--size-4-3);
+	border-top: 1px solid var(--background-modifier-border);
+	background: color-mix(in srgb, var(--interactive-accent) 7%, transparent);
+	animation: ap-rise var(--ap-fast) var(--ap-ease);
+}
+
+.ap-demo-head {
+	display: flex;
+	flex: 1 1 100%;
+	align-items: center;
+	gap: var(--size-4-2);
+	min-width: 0;
+	font-size: var(--font-ui-small);
+}
+
+.ap-demo-dot {
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--text-faint);
+}
+
+.ap-demo.is-running .ap-demo-dot {
+	background: var(--interactive-accent);
+}
+
+.ap-demo-text {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-weight: var(--font-medium);
+}
+
+.ap-demo-time {
+	flex: none;
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.ap-demo-bar {
+	flex: 1 1 100%;
+	height: 3px;
+	border-radius: 2px;
+	background: var(--background-modifier-border);
+	overflow: hidden;
+}
+
+.ap-demo-fill {
+	width: var(--ap-p, 0%);
+	height: 100%;
+	border-radius: inherit;
+	background: var(--interactive-accent);
+	transition: width 1s linear;
+}
+
+.ap-demo-actions {
+	display: flex;
+	flex: 1 1 100%;
+	flex-wrap: wrap;
+	gap: var(--size-4-2);
+}
+
+.ap-demo-btn {
+	display: inline-flex;
+	flex: 1 1 auto;
+	align-items: center;
+	justify-content: center;
+	gap: var(--size-2-3);
+	height: auto;
+	min-width: 0;
+	padding: var(--size-2-3) var(--size-4-3);
+	font-size: var(--font-ui-small);
+	cursor: pointer;
+}
+
+.ap-demo-btn-icon {
+	display: inline-flex;
+	flex: none;
+	--icon-size: 14px;
+}
+
+.ap-demo-btn-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ap-reduce-motion .ap-demo,
+.ap-reduce-motion .ap-demo-fill {
+	animation: none;
+	transition: none;
 }

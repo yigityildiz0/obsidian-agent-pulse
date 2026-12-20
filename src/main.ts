@@ -389,13 +389,29 @@ export default class AgentPulsePlugin extends Plugin {
 		setting?.openTabById?.(this.manifest.id);
 	}
 
+	/** True from demo start until "Close demo": the monitor keeps its demo strip meanwhile. */
+	demoShown = false;
+
 	toggleDemo(): void {
-		if (this.demo.running) {
-			this.demo.stop();
-			return;
-		}
-		if (this.demo.start()) new Notice(t('noticeDemoStart'));
-		else new Notice(t('noticeDemoNeedNotes'));
+		if (this.demo.running) this.demo.stop();
+		else this.startDemo();
+	}
+
+	startDemo(): void {
+		if (this.demo.start()) {
+			this.demoShown = true;
+			new Notice(t('noticeDemoStart'));
+		} else new Notice(t('noticeDemoNeedNotes'));
+		this.scheduleUi();
+	}
+
+	/** Stops the demo and wipes the in-memory view (the event log on disk is untouched). */
+	closeDemo(): void {
+		this.demoShown = false;
+		this.demo.stop();
+		this.bus.clear();
+		this.lanes.clear();
+		this.scene.clear();
 		this.scheduleUi();
 	}
 

@@ -2,6 +2,7 @@ import { Component, Menu, setIcon } from 'obsidian';
 import { displayName, opParts, timeAgo } from '../agents';
 import type { PulseEvent } from '../bus';
 import { hash32 } from '../colors';
+import { DEMO_MS } from '../demo';
 import { prepareCanvas, type Surface } from '../effects/Animator';
 import { drawScene, type Pt } from '../effects/draw';
 import { STYLES, type StyleName } from '../effects/Scene';
@@ -72,6 +73,13 @@ interface Els {
 	lanesMore: HTMLElement;
 	empty: HTMLElement;
 	demoLink: HTMLButtonElement;
+	demo: HTMLElement;
+	demoText: HTMLElement;
+	demoTime: HTMLElement;
+	demoFill: HTMLElement;
+	demoMain: HTMLButtonElement;
+	demoMainLabel: HTMLElement;
+	demoClose: HTMLButtonElement;
 	mini: HTMLCanvasElement;
 	feed: HTMLElement;
 	detailsBtn: HTMLButtonElement;
@@ -99,6 +107,11 @@ function setButton(b: HTMLButtonElement, icon: string, label: string): void {
 	}
 	b.setAttr('aria-label', label);
 	b.setAttr('title', label);
+}
+
+function clock(ms: number): string {
+	const s = Math.floor(ms / 1000);
+	return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
 function setTextIfChanged(el: HTMLElement, text: string): void {
@@ -242,11 +255,13 @@ export class Monitor extends Component implements Surface {
 		for (const st of STYLES) styleSel.createEl('option', { value: st, text: t(STYLE_KEYS[st]) });
 		styleSel.addEventListener('change', () => this.plugin.setStyle(styleSel.value as StyleName));
 		const moreBtn = iconButton(controls, 'more-horizontal', t('moreOptions'), () => this.openMenu());
+		iconButton(controls, 'x', t('close'), () => this.close());
 
 		const body = root.createDiv({ cls: 'ap-mon-body' });
 		const lanes = body.createDiv({ cls: 'ap-lanes', attr: { role: 'list', 'aria-label': t('agents') } });
 		const lanesMore = body.createDiv({ cls: 'ap-lanes-more' });
 		const empty = body.createDiv({ cls: 'ap-empty' });
+		setIcon(empty.createSpan({ cls: 'ap-empty-icon', attr: { 'aria-hidden': 'true' } }), 'activity');
 		empty.createSpan({ cls: 'ap-empty-text', text: t('emptyTitle') });
 		const demoLink = empty.createEl('button', { cls: 'ap-link', text: t('startDemo') });
 		demoLink.addEventListener('click', () => this.plugin.toggleDemo());
@@ -258,6 +273,24 @@ export class Monitor extends Component implements Surface {
 		const feedSec = details.createDiv({ cls: 'ap-mon-section' });
 		feedSec.createDiv({ cls: 'ap-mon-heading', text: t('recentEvents') });
 		const feed = feedSec.createDiv({ cls: 'ap-feed', attr: { role: 'list' } });
+
+		// Demo strip: only while a demo is running or finished, until "Close demo".
+		const demo = root.createDiv({ cls: 'ap-demo is-hidden', attr: { role: 'group', 'aria-label': t('startDemo') } });
+		const demoHead = demo.createDiv({ cls: 'ap-demo-head' });
+		demoHead.createSpan({ cls: 'ap-demo-dot', attr: { 'aria-hidden': 'true' } });
+		const demoText = demoHead.createSpan({ cls: 'ap-demo-text' });
+		const demoTime = demoHead.createSpan({ cls: 'ap-demo-time' });
+		const demoFill = demo.createDiv({ cls: 'ap-demo-bar', attr: { 'aria-hidden': 'true' } }).createDiv({ cls: 'ap-demo-fill' });
+		const demoActions = demo.createDiv({ cls: 'ap-demo-actions' });
+		const demoMain = demoActions.createEl('button', { cls: 'ap-demo-btn' });
+		const demoMainIcon = demoMain.createSpan({ cls: 'ap-demo-btn-icon', attr: { 'aria-hidden': 'true' } });
+		const demoMainLabel = demoMain.createSpan({ cls: 'ap-demo-btn-label' });
+		demoMain.addEventListener('click', () => (this.plugin.demo.running ? this.plugin.demo.stop() : this.plugin.startDemo()));
+		const demoClose = demoActions.createEl('button', { cls: 'ap-demo-btn', attr: { title: t('closeDemoTip'), 'aria-label': t('closeDemoTip') } });
+		setIcon(demoClose.createSpan({ cls: 'ap-demo-btn-icon', attr: { 'aria-hidden': 'true' } }), 'x');
+		demoClose.createSpan({ cls: 'ap-demo-btn-label', text: t('closeDemo') });
+		demoClose.addEventListener('click', () => this.plugin.closeDemo());
+		this.demoMainIcon = demoMainIcon;
 
 		const footer = root.createDiv({ cls: 'ap-mon-footer' });
 		const detailsBtn = footer.createEl('button', { cls: 'ap-details-toggle', attr: { 'aria-expanded': 'false', title: t('details'), 'aria-label': t('details') } });
@@ -286,7 +319,7 @@ export class Monitor extends Component implements Surface {
 		const pillText = pill.createSpan({ cls: 'ap-pill-text' });
 		const resize = root.createDiv({ cls: 'ap-mon-resize', attr: { role: 'separator', tabindex: '0', 'aria-label': t('resizeTip'), title: t('resizeTip') } });
 
-		this.els = { live, styleSel, moreBtn, lanes, lanesMore, empty, demoLink, mini, feed, detailsBtn, playBtn, scrub, speedSel, when, pill, pillDot, pillText, resize };
+		this.els = { live, styleSel, moreBtn, lanes, lanesMore, empty, demoLink, demo, demoText, demoTime, demoFill, demoMain, demoMainLabel, demoClose, mini, feed, detailsBtn, playBtn, scrub, speedSel, when, pill, pillDot, pillText, resize };
 
 		session.registerDomEvent(header, 'pointerdown', (e) => this.startDrag(e, header));
 		session.registerDomEvent(pill, 'pointerdown', (e) => this.startDrag(e, pill));
@@ -341,7 +374,9 @@ export class Monitor extends Component implements Surface {
 		menu.addItem((i) => i.setTitle(t('blurOn')).setIcon('eye-off').setChecked(s.blurNames).onClick(() => p.setBlur(!s.blurNames)));
 		menu.addItem((i) => i.setTitle(t('details')).setIcon('panel-bottom-open').setChecked(s.monitor.details).onClick(() => this.setDetails(!this.details)));
 		menu.addSeparator();
-		menu.addItem((i) => i.setTitle(p.demo.running ? t('stopDemo') : t('startDemo')).setIcon('sparkles').onClick(() => p.toggleDemo()));
+		if (p.demo.running) menu.addItem((i) => i.setTitle(t('stopDemo')).setIcon('square').onClick(() => p.demo.stop()));
+		else menu.addItem((i) => i.setTitle(t('startDemo')).setIcon('sparkles').onClick(() => p.startDemo()));
+		if (p.demoShown) menu.addItem((i) => i.setTitle(t('closeDemo')).setIcon('x').onClick(() => p.closeDemo()));
 		menu.addItem((i) => i.setTitle(t('settings')).setIcon('settings').onClick(() => p.openSettings()));
 		menu.addSeparator();
 		menu.addItem((i) => i.setTitle(t('collapse')).setIcon('minus').onClick(() => this.setCollapsed(true)));
@@ -495,19 +530,49 @@ export class Monitor extends Component implements Surface {
 		els.detailsBtn.setAttr('aria-expanded', String(s.monitor.details));
 		if (s.monitor.collapsed) return;
 
-		setTextIfChanged(els.demoLink, p.demo.running ? t('stopDemo') : t('startDemo'));
+		this.updateDemo();
 		this.renderLanes(p.lanes.active(now, LANE_WINDOW_MS), now);
+		this.updateReplay();
 		if (!s.monitor.details) return;
 		this.renderFeed(now);
 		this.updateMiniNodes();
-		this.updateReplay();
 		this.drawMini(now);
+	}
+
+	private demoMainIcon: HTMLElement | null = null;
+	private demoWasRunning: boolean | null = null;
+	private demoPct = '';
+
+	/** Demo strip: state label, m:ss counter, progress bar, Stop/Start and Close. */
+	private updateDemo(): void {
+		const els = this.els;
+		if (!els) return;
+		const p = this.plugin;
+		els.demo.toggleClass('is-hidden', !p.demoShown);
+		if (!p.demoShown) return;
+		const running = p.demo.running;
+		const ms = p.demo.elapsed();
+		els.demo.toggleClass('is-running', running);
+		setTextIfChanged(els.demoText, running ? t('demoRunning') : t('demoDone'));
+		setTextIfChanged(els.demoTime, `${clock(ms)} / ${clock(DEMO_MS)}`);
+		const pct = `${Math.round((ms / DEMO_MS) * 100)}%`;
+		if (pct !== this.demoPct) {
+			this.demoPct = pct;
+			els.demoFill.setCssProps({ '--ap-p': pct });
+		}
+		if (this.demoWasRunning !== running) {
+			this.demoWasRunning = running;
+			if (this.demoMainIcon) setIcon(this.demoMainIcon, running ? 'square' : 'play');
+			els.demoMain.setAttr('title', running ? t('stopDemo') : t('startDemo'));
+		}
+		setTextIfChanged(els.demoMainLabel, running ? t('stopDemo') : t('startDemo'));
 	}
 
 	/** Per-second update: idle fading, busy bars, sparklines, time-ago labels. */
 	tick(now: number): void {
 		const els = this.els;
 		if (!this.root || !els || this.plugin.settings.monitor.collapsed) return;
+		this.updateDemo();
 		for (const [lane, row] of this.rows) {
 			const st = this.plugin.lanes.lanes.get(lane);
 			if (!st) continue;
