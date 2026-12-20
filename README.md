@@ -1,0 +1,868 @@
+<a id="english"></a>
+
+**English** · [Türkçe](#turkce)
+
+# Agent Pulse
+
+Watch your AI coding agents read and write your Obsidian vault, live.
+
+[![Latest release](https://img.shields.io/github/v/release/yigityildiz0/obsidian-agent-pulse)](https://github.com/yigityildiz0/obsidian-agent-pulse/releases/latest)
+[![License: MIT](https://img.shields.io/github/license/yigityildiz0/obsidian-agent-pulse)](LICENSE)
+[![Obsidian 1.8.7+](https://img.shields.io/badge/Obsidian-1.8.7%2B-7C3AED)](manifest.json)
+[![Desktop only](https://img.shields.io/badge/platform-desktop-555)](#privacy-and-security)
+[![Network: none](https://img.shields.io/badge/network-none-2EA043)](#privacy-and-security)
+[![Docs: EN | TR](https://img.shields.io/badge/docs-EN%20%7C%20TR-informational)](#turkce)
+
+When an agent such as Claude Code, Codex or Gemini opens or edits a note, a small command in the agent's hook writes one line to a log inside your vault.
+The Obsidian plugin follows that log and draws it: colored pulses travel across your graph, a caption strip names who is doing what, and a floating monitor lists every agent and subagent.
+Each agent and each subagent gets its own color. Nothing leaves your computer.
+
+```mermaid
+flowchart LR
+    A["AI agent<br/>Claude Code, Codex, Gemini, ..."] -->|"hook runs after<br/>each tool call"| C["agent-pulse CLI<br/>checks path and privacy rules"]
+    C -->|"one line per event"| L[".agent-pulse/events.jsonl<br/>inside your vault"]
+    L -->|"followed live"| P["Obsidian plugin"]
+    P --> G["Graph pulses, captions,<br/>floating monitor"]
+```
+
+<p align="center">
+  <a href="#install"><img alt="Install" src="https://img.shields.io/badge/Install-1D4ED8?style=for-the-badge"></a>
+  <a href="#for-ai-agents"><img alt="For AI agents" src="https://img.shields.io/badge/For%20AI%20agents-1D4ED8?style=for-the-badge"></a>
+  <a href="#features"><img alt="Features" src="https://img.shields.io/badge/Features-1D4ED8?style=for-the-badge"></a>
+  <a href="#turkce"><img alt="Türkçe" src="https://img.shields.io/badge/T%C3%BCrk%C3%A7e-1D4ED8?style=for-the-badge"></a>
+</p>
+
+<p align="center">
+  <img src="docs/assets/hero.png" alt="Agent Pulse: the floating monitor and colored pulses moving across an Obsidian graph" width="100%">
+</p>
+
+## What it does
+
+| | |
+|---|---|
+| <img src="docs/assets/monitor.png" alt="The floating pulse monitor with five lanes, two of them Explore subagents" width="100%"><br>**Floating monitor.** One lane per agent and subagent, with live counts, a 60-second activity sparkline, a mini map, a recent-events feed and a replay scrubber. | <img src="docs/assets/core-graph.png" alt="Obsidian's core Graph view with pulse effects drawn over it" width="100%"><br>**Graph effects.** Pulses are drawn over the core Graph, the Local graph and Galaxy View. Mindscape draws them natively. |
+| <img src="docs/assets/styles.png" alt="The six effect styles side by side: Comet, Synapse, Ripple, Constellation, Heat, Minimal" width="100%"><br>**Six effect styles.** Comet, Synapse, Ripple, Constellation, Heat and Minimal. Pick one in the monitor or in settings. | <img src="docs/assets/caption.png" alt="The caption strip at the bottom of a graph view: Claude reading a note, Codex writing a note" width="100%"><br>**Caption strip.** "Claude · Explore: reading Systems map" at the bottom of every graph view, so you know who caused which pulse. |
+
+<p align="center">
+  <img src="docs/assets/demo.gif" alt="Short demo: agent pulses moving across the graph" width="80%">
+</p>
+
+- **Per-agent colors** that adapt to your theme (contrast of at least 3:1) and have a color-blind-safe palette.
+- **Subagents get their own lane** and a shade of the parent color, labeled with the type the harness reports (for example `Explore`).
+- **Works with 11 agent harnesses** through small hooks, see the [support matrix](#harness-support-matrix).
+- **Private by default:** opt-in per vault, exclude patterns, hashed session ids, no note contents, no network.
+
+## Install
+
+You need three things: the plugin (Obsidian side), the CLI (writes the log) and one hook per agent you use. About five minutes.
+
+### 1. Install the plugin
+
+<details>
+<summary><b>Community plugins</b> (once the listing is live)</summary>
+
+1. Obsidian → **Settings → Community plugins → Browse**.
+2. Search for **Agent Pulse**, then **Install** and **Enable**.
+
+</details>
+
+<details>
+<summary><b>BRAT</b> (beta installer, works today)</summary>
+
+1. Install the **BRAT** plugin from Community plugins and enable it.
+2. Command palette → **BRAT: Add a beta plugin for testing**.
+3. Paste `yigityildiz0/obsidian-agent-pulse`, then enable **Agent Pulse** under Community plugins.
+
+</details>
+
+<details>
+<summary><b>Manual download</b></summary>
+
+1. Open the [latest release](https://github.com/yigityildiz0/obsidian-agent-pulse/releases/latest) and download `main.js`, `manifest.json` and `styles.css`.
+2. Put the three files in `<your vault>/.obsidian/plugins/agent-pulse/` (create the folder).
+3. Restart Obsidian, then enable **Agent Pulse** under **Settings → Community plugins**.
+
+The plugin is desktop only, because it reads a log file from the vault folder.
+
+</details>
+
+<details>
+<summary><b>Build from source</b></summary>
+
+```sh
+git clone https://github.com/yigityildiz0/obsidian-agent-pulse
+cd obsidian-agent-pulse
+npm ci
+npm run build        # writes main.js, manifest.json and styles.css to dist/
+```
+
+Copy the three files from `dist/` into `<your vault>/.obsidian/plugins/agent-pulse/`.
+
+</details>
+
+### 2. Set up the vault
+
+Open **Settings → Agent Pulse → Connect agents** and click **Set up**. This creates the `.agent-pulse` folder in your vault and registers the vault for the CLI. Nothing is logged in a vault that has not been set up.
+
+### Install the CLI
+
+The `agent-pulse` command is what your agents' hooks call. It is a single small Rust binary with no runtime dependencies. The scripts below download the latest `cli-v*` release from GitHub, check its SHA-256 checksum and copy it to `~/.agent-pulse/bin`.
+
+<details>
+<summary><b>Windows</b> (PowerShell)</summary>
+
+```powershell
+irm https://raw.githubusercontent.com/yigityildiz0/obsidian-agent-pulse/main/scripts/install.ps1 | iex
+```
+
+If the script prints a PATH line at the end, run it once and open a new terminal.
+
+</details>
+
+<details>
+<summary><b>macOS and Linux</b></summary>
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yigityildiz0/obsidian-agent-pulse/main/scripts/install.sh | sh
+```
+
+If the script suggests a line for `~/.profile` or `~/.zshrc`, run it once and open a new terminal.
+
+</details>
+
+<details>
+<summary><b>Build from source</b> (needs <a href="https://rustup.rs">Rust</a>)</summary>
+
+```sh
+git clone https://github.com/yigityildiz0/obsidian-agent-pulse
+cd obsidian-agent-pulse
+cargo install --path cli
+```
+
+Cargo puts `agent-pulse` in `~/.cargo/bin`, which is normally on your PATH already.
+
+</details>
+
+Then register your vault (skip this if you already clicked **Set up** in Obsidian) and check the result:
+
+```sh
+agent-pulse register "<path to your vault>"
+agent-pulse doctor
+```
+
+### 3. Connect your agent
+
+`agent-pulse snippet <harness>` prints the hook for one agent, with the full path to the binary already filled in, and the file it belongs in. Merge it into that file. If the file already has a `"hooks"` section, add the new entries next to the old ones instead of replacing it.
+
+```sh
+agent-pulse snippet claude
+```
+
+<details>
+<summary><b>Claude Code</b> (verified)</summary>
+
+1. Run `agent-pulse snippet claude`.
+2. Merge the output into `~/.claude/settings.json`.
+3. Start a new Claude Code session and ask it to read a note.
+
+</details>
+
+<details>
+<summary><b>Codex</b> (verified)</summary>
+
+1. Run `agent-pulse snippet codex`.
+2. Save or merge the output in `~/.codex/hooks.json`.
+3. In Codex, run `/hooks` once and trust the new hook. Codex ignores untrusted hooks.
+
+Codex has no read tool, so reads show up only when it uses a plain shell command such as `cat`, `head` or `Get-Content` on one note.
+
+</details>
+
+<details>
+<summary><b>Antigravity</b> (verified in the <code>agy</code> CLI)</summary>
+
+1. Run `agent-pulse snippet antigravity`.
+2. Save or merge the output in `~/.gemini/config/hooks.json`.
+
+Hooks in `~/.gemini/antigravity-cli/settings.json` are not loaded. Reports say hooks do not fire reliably in the Antigravity IDE.
+
+</details>
+
+<details>
+<summary><b>Gemini CLI, Qwen Code, Kimi CLI, Cursor, Copilot CLI, Crush, Droid, opencode</b> (best-effort)</summary>
+
+Run `agent-pulse snippet <name>` with one of `gemini`, `qwen`, `kimi`, `cursor`, `copilot`, `crush`, `droid`, `opencode`, then follow the file path it prints. All snippets are also in [docs/HARNESSES.md](docs/HARNESSES.md).
+
+</details>
+
+<details>
+<summary><b>Cline, Roo Code, Trae and others without hooks</b> (MCP fallback)</summary>
+
+Agent Pulse does not ship an MCP server. Any bridge that sees an agent's file access, such as a small MCP tool that wraps note reads and writes, can report by running `agent-pulse emit` or by appending a [protocol](PROTOCOL.md) line itself:
+
+```sh
+agent-pulse emit --agent cline --op read --path "Projects/Atlas.md"
+```
+
+</details>
+
+Finally, run **Agent Pulse: Start or stop demo** from the command palette to see the effects without an agent, then ask a connected agent to open a note.
+
+## For AI agents
+
+**Ask your AI agent to install this for you.** If you would rather not do this by hand, paste this prompt into your coding agent. It asks before it changes anything.
+
+````text
+Set up Agent Pulse for my Obsidian vault. Read these two files first:
+https://github.com/yigityildiz0/obsidian-agent-pulse/blob/main/README.md
+https://github.com/yigityildiz0/obsidian-agent-pulse/blob/main/docs/HARNESSES.md
+
+My vault: <PATH TO MY VAULT>
+My agent: <claude | codex | gemini | antigravity | qwen | kimi | cursor | copilot | crush | droid | opencode>
+
+Do this in order and stop to ask me before steps 1 and 3:
+1. Install the agent-pulse CLI with the install script for my operating system from the README
+   ("Install the CLI"). Tell me what the script does before you run it.
+2. Run: agent-pulse register "<PATH TO MY VAULT>"
+3. Run: agent-pulse snippet <my agent>. Back up the config file it names, then merge the hook into
+   it. Keep every hook I already have.
+4. Run: agent-pulse doctor, and show me the output.
+5. Tell me to enable the Agent Pulse plugin in Obsidian and run its demo command.
+
+Do not edit any of my notes. Do not send anything over the network except downloads from GitHub.
+````
+
+Facts for agents reading this repo:
+
+- Log: `<vault>/.agent-pulse/events.jsonl`, JSON Lines, schema in [PROTOCOL.md](PROTOCOL.md).
+- A vault is logged only if `<vault>/.agent-pulse/` exists. `agent-pulse register` creates it.
+- Hook mode (`agent-pulse hook --agent <name>`) reads the payload on stdin, never prints, and always exits 0. Set `AGENT_PULSE_DEBUG=1` to see why an event was skipped.
+- `agent-pulse doctor` is the first thing to run when nothing appears.
+
+## Features
+
+**Monitor and captions**
+- Floating, draggable, resizable monitor. `Escape` collapses it. Open it from the ribbon icon, the status bar item (`Pulse · n`) or the command palette.
+- Per lane: agent and subagent label, current note and action, read and write counts, 60-second sparkline.
+- Recent-events feed. Click a note to open it.
+- Mini map of the notes being touched, drawn with the selected effect style.
+- Replay of the last 15 minutes (up to 5000 events) at 1x, 4x or 16x. Replay never writes files.
+- Caption strip on the Graph, Local graph, Galaxy View and Mindscape views. It can be compact or full, and pinned or auto-hiding after 20 seconds of silence.
+
+**Graph effects**
+- Six styles: Comet, Synapse, Ripple, Constellation, Heat, Minimal.
+- Travel along links when the agent moves between linked notes. Writes, creates and deletes are drawn stronger than reads.
+- Settings: duration (400 to 6000 ms), intensity (0.2 to 1.5), simultaneous lanes (1 to 12). Honors the system "reduce motion" setting.
+- The effects read the graph renderer in a read-only way. If a view cannot be read (for example an older Obsidian renderer), you get captions only and a one-time notice.
+
+**Agents and colors**
+- Fixed base colors for known agents, derived colors for others and for subagents. Override any color in settings.
+- Color-blind-safe palette (Okabe-Ito).
+- A "You" lane shows vault changes that no agent reported (create, modify, delete, rename of `.md`, `.canvas`, `.base` files). Turn it off with **Show vault changes**.
+
+**Privacy controls**
+- Pause or resume from the monitor or the command palette. Pausing also writes a `paused` flag that CLI writers honor.
+- Excluded paths (one glob per line, for example `Private/**`) apply in the plugin and are mirrored to `<vault>/.agent-pulse/config.json` for the CLI.
+- **Blur note names** for screenshots and screen sharing.
+- **Clear event log** deletes the recorded events of this vault.
+
+**Other**
+- 12 interface languages: English, Türkçe, Deutsch, Español, Français, Italiano, Português, 中文, 日本語, 한국어, Русский, Polski. Default follows Obsidian.
+- Reads the older Cortex Graph log (`.cortex/activity.jsonl`) if you turn it on. It is switched on automatically only if that file exists the first time the plugin loads.
+- Commands: toggle monitor, pause or resume, start or stop demo (45 seconds), copy hook snippet.
+
+## Technical reference
+
+### Harness support matrix
+
+"Verified" means the author tested it live end to end. "Best-effort" means the hook config and payload parsing follow the harness's public documentation and are covered by unit tests in `cli/src/tests.rs`, but were not run live. Details and sources: [docs/HARNESSES.md](docs/HARNESSES.md).
+
+| Harness | Reads | Writes | Subagents | Config file | Status |
+|---|---|---|---|---|---|
+| Claude Code | `Read`, simple shell reads | `Write`, `Edit`, `MultiEdit`, `NotebookEdit` | Yes (`SubagentStart`, `SubagentStop`, `agent_id`) | `~/.claude/settings.json` | Verified |
+| Codex | Shell reads only (`cat`, `head`, `Get-Content`, `sed -n`) | `apply_patch` (add, update, delete, move) | Start and stop events | `~/.codex/hooks.json` (trust with `/hooks`) | Verified |
+| Antigravity | `read_file`, `view_file` | `write_file`, `edit_file`, `write_to_file`, `replace_file_content`, `multi_replace_file_content` | Yes (child conversation ids) | `~/.gemini/config/hooks.json` | Verified (`agy` CLI) |
+| Gemini CLI | `read_file`, `read_many_files` | `write_file`, `replace` | No | `~/.gemini/settings.json` | Best-effort |
+| Qwen Code | `read_file`, `read_many_files` | `write_file`, `edit` | Yes (`agent_id`, start and stop) | `~/.qwen/settings.json` | Best-effort |
+| Kimi CLI | `ReadFile` | `WriteFile`, `StrReplaceFile` | No | `~/.kimi/config.toml` | Best-effort |
+| Cursor | `beforeReadFile` | `afterFileEdit` | Start and stop events | `~/.cursor/hooks.json` | Best-effort |
+| Copilot CLI | `view` | `create`, `edit` | Yes, when the payload has `agentId` | `~/.copilot/hooks/agent-pulse.json` | Best-effort |
+| Crush | `view` | `write`, `edit` | No | `crush.json` | Best-effort |
+| Droid | `Read` | `Edit`, `MultiEdit`, `Create`, `Write` | Stop events only | `~/.factory/settings.json` | Best-effort |
+| opencode | `read` | `write`, `edit` | No | `~/.config/opencode/plugins/agent-pulse.js` | Best-effort |
+| MCP fallback (Cline, Roo Code, ...) | Whatever your bridge reports | Whatever your bridge reports | Optional (`--sub`) | None. Call `agent-pulse emit` | Best-effort |
+
+Search tools (`grep`, `glob`, `find`) are ignored. Hooks only fire on built-in tools, so a read done through an arbitrary script is not seen.
+
+### CLI commands
+
+| Command | What it does |
+|---|---|
+| `agent-pulse hook --agent <name> [--vault <path>]...` | Reads a hook payload on stdin and logs it. Silent, always exits 0. |
+| `agent-pulse emit --agent <a> --op <op> --path <p> [--vault V] [--session s] [--sub s] [--from p] [--tool t]` | Logs one event by hand. |
+| `agent-pulse register <vault>` / `unregister <vault>` / `vaults` | Manage `~/.agent-pulse/vaults.json`. `register` also creates `<vault>/.agent-pulse/`. |
+| `agent-pulse snippet <harness>` | Prints the hook config and where to put it. |
+| `agent-pulse doctor` | Checks vaults, opt-in folder, config, write access and the last events. |
+| `agent-pulse demo --vault V [--seconds 30]` | Writes simulated agent activity into a registered vault. |
+
+Environment: `AGENT_PULSE_VAULT` adds vaults (OS path-list separator), `AGENT_PULSE_DEBUG=1` explains skipped events. More in [cli/README.md](cli/README.md).
+
+### Files
+
+| Path | Written by | Purpose |
+|---|---|---|
+| `<vault>/.agent-pulse/events.jsonl` | CLI | Event log. Rotates at 512 KiB to `events.1.jsonl`. |
+| `<vault>/.agent-pulse/config.json` | Plugin (exclude list), you | `{"exclude":["Private/**"],"extensions":["md","canvas","base"]}`, both keys optional. A malformed file stops all logging for that vault. |
+| `<vault>/.agent-pulse/paused` | Plugin | Pause flag. Writers skip while it exists. |
+| `~/.agent-pulse/vaults.json` | CLI, plugin (**Set up**) | Registry of vaults the CLI may write to. |
+| `<vault>/.obsidian/plugins/agent-pulse/data.json` | Obsidian | Plugin settings. |
+
+### Event protocol
+
+One JSON object per line. Full field list and rules: [PROTOCOL.md](PROTOCOL.md).
+
+```json
+{"v":1,"ts":1766246400123,"agent":"claude","session":"8f2c1a","sub":"a91b","subType":"Explore","op":"read","path":"Projects/Atlas.md","tool":"Read"}
+```
+
+`op` is one of `read`, `write`, `create`, `delete`, `rename`, `search`, `start`, `stop`. `path` is always vault-relative with `/` separators. `start` and `stop` mark a session or subagent and carry no path. The plugin rejects absolute paths, `..`, hidden segments, control characters and lines over 16 KiB.
+
+### Integrate with other graph plugins
+
+Agent Pulse re-broadcasts every accepted event as a workspace event and exposes a small API. Both are versioned (`version: 1`).
+
+```ts
+import { Events, Plugin } from 'obsidian';
+
+interface PulseEvent {
+  id: number; ts: number; agent: string; sub?: string; subType?: string;
+  op: 'read' | 'write' | 'create' | 'delete' | 'rename' | 'search' | 'start' | 'stop';
+  path?: string; from?: string;
+  color: string; lane: string; label: string; linkedToPrev: boolean; prev?: string;
+}
+interface AgentPulseApi {
+  version: 1;
+  on(cb: (ev: PulseEvent) => void): () => void;      // returns unsubscribe
+  recent(ms?: number): PulseEvent[];                  // newest last
+  colorFor(agent: string, sub?: string): string;      // CSS hex, adapted to the theme
+  style(): { name: string; durationMs: number; intensity: number };
+  claimNative(viewType: string): () => void;          // returns release
+}
+
+export default class MyGraphPlugin extends Plugin {
+  onload() {
+    // Option A: workspace event, no setup needed
+    const ws = this.app.workspace as unknown as Events;
+    this.registerEvent(ws.on('agent-pulse:event', (...args: unknown[]) => {
+      const ev = args[0] as PulseEvent;
+      if (ev.path) this.pulse(ev.path, ev.color);
+    }));
+
+    // Option B: the API, for colors, history and claiming a view
+    this.app.workspace.onLayoutReady(() => {
+      const api = (this.app as any).plugins?.plugins?.['agent-pulse']?.api as AgentPulseApi | undefined;
+      if (api?.version !== 1) return;
+      this.register(api.claimNative('galaxy-view'));  // see below
+      for (const ev of api.recent(60_000)) this.pulse(ev.path, ev.color);
+    });
+  }
+  pulse(path: string | undefined, color: string) { /* draw it */ }
+}
+```
+
+`claimNative(viewType)` tells Agent Pulse that a view draws pulses itself, so it skips its own canvas overlay for that view type and keeps only the caption strip. It matters for the view types Agent Pulse otherwise covers: `graph`, `localgraph`, `galaxy-view` and `mindscape-view`. Mindscape does exactly this. For any other view type, subscribe to the event and draw your own effects.
+
+### Develop
+
+```sh
+npm ci
+npm run build   # tsc + esbuild → dist/
+npm test        # vitest
+npm run lint
+cd cli && cargo test
+```
+
+## Privacy and security
+
+Agent Pulse is built so that it can show what agents touch without becoming a second place where your notes live.
+
+**What it reads**
+- `<vault>/.agent-pulse/events.jsonl` (and `events.1.jsonl`), and `.cortex/activity.jsonl` only if you enable the legacy option.
+- Obsidian's own vault events (create, modify, delete, rename) and its link index, to draw the "You" lane and to know which notes are linked.
+- Read-only properties of the graph renderer, to place pulses on nodes.
+- The CLI reads the hook payload on stdin, `~/.agent-pulse/vaults.json` and each vault's `config.json`. It checks that a note exists but never opens a note to read it. The only exception is `agent-pulse demo`, which scans note links to make believable fake activity.
+
+**What it writes**
+- Events, only into `<vault>/.agent-pulse/events.jsonl`. The log file must be a plain file: the CLI refuses symlinks and hard links.
+- `<vault>/.agent-pulse/config.json` and the `paused` flag, from the plugin.
+- `~/.agent-pulse/vaults.json`, outside the vault, when you click **Set up** or run `agent-pulse register`. The plugin refuses to overwrite a registry it cannot parse.
+- Plugin settings in Obsidian's `data.json`.
+- It never edits, moves or deletes your notes.
+
+**What an event contains:** agent id, hashed session id, hashed subagent id, subagent type, tool name, an optional model label, the operation and the vault-relative path. It never contains note contents, prompts, tool output or absolute paths. Session and subagent ids are the first 12 hex characters of a SHA-256 hash.
+
+**Rules the CLI enforces before it logs anything**
+- The vault must be opted in (the `.agent-pulse` folder exists) and not paused.
+- Only `md`, `canvas` and `base` files by default, only inside a registered vault, and never a path with a segment that starts with `.`.
+- Your exclude globs win, case-insensitively. If `config.json` is malformed, nothing is logged (fail closed).
+- Paths with `..`, UNC paths, `$` expansions, Windows alternate data streams and symlinks that leave the vault are rejected.
+
+**Network and telemetry:** none. Neither the plugin nor the CLI opens a network connection, and there are no analytics or update checks. The only network use is the install scripts, which download a release from GitHub when you choose to run them and verify its SHA-256 checksum.
+
+**Good to know**
+- Note names and folder paths are stored in plain text in the log, so anyone who can read your vault folder can read them. If a sync or backup tool includes hidden folders, add `.agent-pulse/` to its ignore list.
+- The log is untrusted input: another program can append lines to it. The plugin validates every line, and the worst a bad line can do is show a pulse on a note that exists.
+- Hooks run with your user rights on every matching tool call. Read a snippet before you paste it. Yours should contain nothing except `agent-pulse hook --agent <name>`.
+- A `Bash` or `PowerShell` hook payload contains the command the agent ran. The CLI only looks at it to find a simple one-file read and never stores it.
+
+## Credits and license
+
+Made by [Yiğit Yıldız](https://github.com/yigityildiz0). MIT licensed, see [LICENSE](LICENSE). Color-blind-safe palette: Okabe and Ito. The legacy log format is the one used by Cortex Graph. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+## Related projects
+
+| Project | What it is |
+|---|---|
+| [Mindscape](https://github.com/yigityildiz0/obsidian-mindscape) | A 3D view of your vault that draws Agent Pulse events natively. |
+| [Orkestra](https://github.com/yigityildiz0/orkestra) | A Claude Code skill that routes sub-agent work across Claude, Codex, Gemini and free models. |
+| [Claude Pixel Office](https://github.com/yigityildiz0/claude-pixel-office) | A pixel-art office where each Claude Code subagent sits at its own desk. |
+
+---
+
+<a id="turkce"></a>
+
+[English](#english) · **Türkçe**
+
+# Agent Pulse
+
+Yapay zekâ kodlama ajanlarının Obsidian kasanı okuyup yazışını canlı izle.
+
+[![Son sürüm](https://img.shields.io/github/v/release/yigityildiz0/obsidian-agent-pulse)](https://github.com/yigityildiz0/obsidian-agent-pulse/releases/latest)
+[![Lisans: MIT](https://img.shields.io/github/license/yigityildiz0/obsidian-agent-pulse)](LICENSE)
+[![Obsidian 1.8.7+](https://img.shields.io/badge/Obsidian-1.8.7%2B-7C3AED)](manifest.json)
+[![Yalnız masaüstü](https://img.shields.io/badge/platform-masa%C3%BCst%C3%BC-555)](#gizlilik-ve-guvenlik)
+[![Ağ: yok](https://img.shields.io/badge/a%C4%9F-yok-2EA043)](#gizlilik-ve-guvenlik)
+
+Claude Code, Codex ya da Gemini gibi bir ajan bir notu açtığında ya da düzenlediğinde, ajanın hook'undaki küçük bir komut kasanın içindeki bir günlüğe tek satır yazar.
+Obsidian eklentisi bu günlüğü izler ve çizer: renkli darbeler grafiğinde dolaşır, alt şeritte kimin ne yaptığı yazar, yüzen bir monitör de her ajanı ve alt ajanı listeler.
+Her ajanın ve her alt ajanın kendi rengi var. Hiçbir veri bilgisayarından çıkmaz.
+
+```mermaid
+flowchart LR
+    A["Yapay zekâ ajanı<br/>Claude Code, Codex, Gemini, ..."] -->|"her araç çağrısından<br/>sonra hook çalışır"| C["agent-pulse CLI<br/>yolu ve gizlilik kurallarını denetler"]
+    C -->|"olay başına bir satır"| L[".agent-pulse/events.jsonl<br/>kasanın içinde"]
+    L -->|"canlı izlenir"| P["Obsidian eklentisi"]
+    P --> G["Grafik darbeleri, alt yazı,<br/>yüzen monitör"]
+```
+
+<p align="center">
+  <a href="#kurulum"><img alt="Kurulum" src="https://img.shields.io/badge/Kurulum-1D4ED8?style=for-the-badge"></a>
+  <a href="#yapay-zeka-ajanlari-icin"><img alt="Yapay zekâ ajanları için" src="https://img.shields.io/badge/Yapay%20zek%C3%A2%20ajanlar%C4%B1%20i%C3%A7in-1D4ED8?style=for-the-badge"></a>
+  <a href="#ozellikler"><img alt="Özellikler" src="https://img.shields.io/badge/%C3%96zellikler-1D4ED8?style=for-the-badge"></a>
+  <a href="#english"><img alt="English" src="https://img.shields.io/badge/English-1D4ED8?style=for-the-badge"></a>
+</p>
+
+<p align="center">
+  <img src="docs/assets/hero.png" alt="Agent Pulse: yüzen monitör ve Obsidian grafiğinde dolaşan renkli darbeler" width="100%">
+</p>
+
+## Ne yapar
+
+| | |
+|---|---|
+| <img src="docs/assets/monitor.png" alt="Beş şeritli yüzen darbe monitörü, ikisi Explore alt ajanı" width="100%"><br>**Yüzen monitör.** Her ajan ve alt ajan için bir şerit: canlı sayaçlar, son 60 saniyelik etkinlik çizgisi, mini harita, son olaylar akışı ve tekrar oynatma çubuğu. | <img src="docs/assets/core-graph.png" alt="Obsidian'ın çekirdek Graf görünümü ve üstüne çizilen darbe efektleri" width="100%"><br>**Grafik efektleri.** Darbeler çekirdek Graf, Yerel graf ve Galaxy View üzerine çizilir. Mindscape bunları kendi içinde çizer. |
+| <img src="docs/assets/styles.png" alt="Yan yana altı efekt stili: Comet, Synapse, Ripple, Constellation, Heat, Minimal" width="100%"><br>**Altı efekt stili.** Comet, Synapse, Ripple, Constellation, Heat ve Minimal. Monitörden ya da ayarlardan seç. | <img src="docs/assets/caption.png" alt="Graf görünümünün altındaki alt yazı şeridi: Claude bir notu okuyor, Codex bir notu yazıyor" width="100%"><br>**Alt yazı şeridi.** Her graf görünümünün altında "Claude · Explore: Sistem haritası okunuyor" gibi bir satır; hangi darbeyi kimin yaptığı belli olur. |
+
+<p align="center">
+  <img src="docs/assets/demo.gif" alt="Kısa demo: grafikte dolaşan ajan darbeleri" width="80%">
+</p>
+
+- **Ajan başına renk.** Renkler temana uyar (kontrast en az 3:1), renk körlüğüne uygun bir palet de var.
+- **Alt ajanlar kendi şeridini alır.** Üst ajanın renginin bir tonunu kullanır, etiketinde harness'in bildirdiği tür görünür (örneğin `Explore`).
+- **11 ajan harness'iyle çalışır.** Küçük hook'lar yeter, ayrıntı [destek tablosunda](#harness-destek-tablosu).
+- **Varsayılanı gizlilik.** Kasa başına açık izin, hariç tutma desenleri, özetlenmiş oturum kimlikleri, not içeriği yok, ağ yok.
+
+## Kurulum
+
+Üç parça gerekir: eklenti (Obsidian tarafı), CLI (günlüğü yazar) ve kullandığın her ajan için bir hook. Yaklaşık beş dakika sürer.
+
+### 1. Eklentiyi kur
+
+<details>
+<summary><b>Topluluk eklentileri</b> (listeleme yayına girince)</summary>
+
+1. Obsidian → **Ayarlar → Topluluk eklentileri → Gözat**.
+2. **Agent Pulse** diye ara, **Yükle**'ye ve **Etkinleştir**'e bas.
+
+</details>
+
+<details>
+<summary><b>BRAT</b> (beta kurucusu, bugün çalışır)</summary>
+
+1. Topluluk eklentilerinden **BRAT**'ı kur ve etkinleştir.
+2. Komut paleti → **BRAT: Add a beta plugin for testing**.
+3. `yigityildiz0/obsidian-agent-pulse` yaz, sonra Topluluk eklentilerinde **Agent Pulse**'ı etkinleştir.
+
+</details>
+
+<details>
+<summary><b>Elle indirme</b></summary>
+
+1. [Son sürümü](https://github.com/yigityildiz0/obsidian-agent-pulse/releases/latest) aç; `main.js`, `manifest.json` ve `styles.css` dosyalarını indir.
+2. Üç dosyayı `<kasan>/.obsidian/plugins/agent-pulse/` klasörüne koy (klasörü sen oluştur).
+3. Obsidian'ı yeniden başlat, **Ayarlar → Topluluk eklentileri** altında **Agent Pulse**'ı etkinleştir.
+
+Eklenti yalnız masaüstünde çalışır, çünkü kasa klasöründeki bir günlük dosyasını okur.
+
+</details>
+
+<details>
+<summary><b>Kaynaktan derleme</b></summary>
+
+```sh
+git clone https://github.com/yigityildiz0/obsidian-agent-pulse
+cd obsidian-agent-pulse
+npm ci
+npm run build        # main.js, manifest.json ve styles.css dosyalarını dist/ içine yazar
+```
+
+`dist/` içindeki üç dosyayı `<kasan>/.obsidian/plugins/agent-pulse/` klasörüne kopyala.
+
+</details>
+
+### 2. Kasayı hazırla
+
+**Ayarlar → Agent Pulse → Ajanları bağla** bölümünde **Kur**'a tıkla. Bu, kasada `.agent-pulse` klasörünü oluşturur ve kasayı CLI için kaydeder. Hazırlanmamış bir kasaya hiçbir şey yazılmaz.
+
+### CLI kurulumu
+
+<a id="cli-kurulumu"></a>
+
+`agent-pulse` komutunu ajanlarının hook'ları çağırır. Tek, küçük bir Rust programıdır ve ek bir çalışma ortamı istemez. Aşağıdaki betikler en son `cli-v*` sürümünü GitHub'dan indirir, SHA-256 sağlama toplamını doğrular ve `~/.agent-pulse/bin` klasörüne koyar.
+
+<details>
+<summary><b>Windows</b> (PowerShell)</summary>
+
+```powershell
+irm https://raw.githubusercontent.com/yigityildiz0/obsidian-agent-pulse/main/scripts/install.ps1 | iex
+```
+
+Betik sonunda bir PATH satırı yazdırırsa onu bir kez çalıştır ve yeni bir terminal aç.
+
+</details>
+
+<details>
+<summary><b>macOS ve Linux</b></summary>
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yigityildiz0/obsidian-agent-pulse/main/scripts/install.sh | sh
+```
+
+Betik `~/.profile` ya da `~/.zshrc` için bir satır önerirse onu bir kez çalıştır ve yeni bir terminal aç.
+
+</details>
+
+<details>
+<summary><b>Kaynaktan derleme</b> (<a href="https://rustup.rs">Rust</a> gerekir)</summary>
+
+```sh
+git clone https://github.com/yigityildiz0/obsidian-agent-pulse
+cd obsidian-agent-pulse
+cargo install --path cli
+```
+
+Cargo, `agent-pulse` programını `~/.cargo/bin` içine koyar; bu klasör genellikle zaten PATH'tedir.
+
+</details>
+
+Ardından kasanı kaydet (Obsidian'da **Kur**'a bastıysan bu adımı atla) ve sonucu denetle:
+
+```sh
+agent-pulse register "<kasanın yolu>"
+agent-pulse doctor
+```
+
+### 3. Ajanını bağla
+
+`agent-pulse snippet <harness>` komutu bir ajanın hook'unu, programın tam yolu doldurulmuş hâlde ve konması gereken dosya adıyla birlikte yazdırır. Çıktıyı o dosyaya ekle. Dosyada zaten bir `"hooks"` bölümü varsa eskisini silme, yeni girdileri yanına ekle.
+
+```sh
+agent-pulse snippet claude
+```
+
+<details>
+<summary><b>Claude Code</b> (doğrulandı)</summary>
+
+1. `agent-pulse snippet claude` komutunu çalıştır.
+2. Çıktıyı `~/.claude/settings.json` dosyasına ekle.
+3. Yeni bir Claude Code oturumu başlat ve bir notu okumasını iste.
+
+</details>
+
+<details>
+<summary><b>Codex</b> (doğrulandı)</summary>
+
+1. `agent-pulse snippet codex` komutunu çalıştır.
+2. Çıktıyı `~/.codex/hooks.json` dosyasına kaydet ya da ekle.
+3. Codex içinde `/hooks` komutunu bir kez çalıştırıp yeni hook'a güven ver. Codex güvenilmeyen hook'ları çalıştırmaz.
+
+Codex'in okuma aracı yoktur. Okumalar yalnız tek bir not üzerinde `cat`, `head` ya da `Get-Content` gibi düz bir kabuk komutu kullandığında görünür.
+
+</details>
+
+<details>
+<summary><b>Antigravity</b> (<code>agy</code> CLI'de doğrulandı)</summary>
+
+1. `agent-pulse snippet antigravity` komutunu çalıştır.
+2. Çıktıyı `~/.gemini/config/hooks.json` dosyasına kaydet ya da ekle.
+
+`~/.gemini/antigravity-cli/settings.json` içindeki hook'lar yüklenmez. Bildirilenlere göre hook'lar Antigravity IDE'de güvenilir çalışmıyor.
+
+</details>
+
+<details>
+<summary><b>Gemini CLI, Qwen Code, Kimi CLI, Cursor, Copilot CLI, Crush, Droid, opencode</b> (en iyi çaba)</summary>
+
+`agent-pulse snippet <ad>` komutunu `gemini`, `qwen`, `kimi`, `cursor`, `copilot`, `crush`, `droid` ya da `opencode` ile çalıştır, yazdırdığı dosya yolunu izle. Tüm örnekler [docs/HARNESSES.md](docs/HARNESSES.md) dosyasında da var.
+
+</details>
+
+<details>
+<summary><b>Cline, Roo Code, Trae ve hook'u olmayan diğerleri</b> (MCP yedeği)</summary>
+
+Agent Pulse bir MCP sunucusuyla gelmez. Ajanın dosya erişimini gören herhangi bir köprü (örneğin not okuma ve yazmayı saran küçük bir MCP aracı) `agent-pulse emit` komutunu çalıştırarak ya da [protokole](PROTOCOL.md) uygun bir satırı kendisi ekleyerek bildirim yapabilir:
+
+```sh
+agent-pulse emit --agent cline --op read --path "Projects/Atlas.md"
+```
+
+</details>
+
+Son olarak komut paletinden **Agent Pulse: Start or stop demo** komutunu çalıştırıp efektleri ajansız gör, sonra bağlı bir ajandan bir not açmasını iste.
+
+## Yapay zekâ ajanları için
+
+<a id="yapay-zeka-ajanlari-icin"></a>
+
+**Kurulumu yapay zekâ ajanına yaptır.** Bunu elle yapmak istemezsen aşağıdaki istemi kodlama ajanına yapıştır. Bir şeyi değiştirmeden önce sana sorar.
+
+````text
+Obsidian kasam için Agent Pulse'ı kur. Önce şu iki dosyayı oku:
+https://github.com/yigityildiz0/obsidian-agent-pulse/blob/main/README.md
+https://github.com/yigityildiz0/obsidian-agent-pulse/blob/main/docs/HARNESSES.md
+
+Kasam: <KASANIN YOLU>
+Ajanım: <claude | codex | gemini | antigravity | qwen | kimi | cursor | copilot | crush | droid | opencode>
+
+Sırayla yap; 1. ve 3. adımdan önce dur ve bana sor:
+1. README'deki ("Install the CLI") işletim sistemime uygun kurulum betiğiyle agent-pulse CLI'sini kur.
+   Çalıştırmadan önce betiğin ne yaptığını anlat.
+2. Çalıştır: agent-pulse register "<KASANIN YOLU>"
+3. Çalıştır: agent-pulse snippet <ajanım>. Adını yazdığı yapılandırma dosyasının yedeğini al, hook'u
+   içine ekle. Zaten var olan hiçbir hook'umu silme.
+4. Çalıştır: agent-pulse doctor ve çıktıyı bana göster.
+5. Bana Agent Pulse eklentisini Obsidian'da etkinleştirmemi ve demo komutunu çalıştırmamı söyle.
+
+Hiçbir notumu değiştirme. GitHub'dan indirme dışında ağ üzerinden hiçbir şey gönderme.
+````
+
+Bu depoyu okuyan ajanlar için kısa bilgiler:
+
+- Günlük: `<kasa>/.agent-pulse/events.jsonl`, JSON Lines biçiminde; şema [PROTOCOL.md](PROTOCOL.md) dosyasında.
+- Bir kasaya yalnız `<kasa>/.agent-pulse/` klasörü varsa yazılır. `agent-pulse register` bu klasörü oluşturur.
+- Hook kipi (`agent-pulse hook --agent <ad>`) yükü stdin'den okur, hiçbir şey yazdırmaz ve her zaman 0 koduyla çıkar. Bir olayın neden atlandığını görmek için `AGENT_PULSE_DEBUG=1` ayarla.
+- Hiçbir şey görünmüyorsa ilk çalıştırılacak komut `agent-pulse doctor`.
+
+## Özellikler
+
+<a id="ozellikler"></a>
+
+**Monitör ve alt yazılar**
+- Yüzen, sürüklenebilen, boyutu değişen monitör. `Escape` onu küçültür. Şerit simgesinden, durum çubuğundaki `Pulse · n` öğesinden ya da komut paletinden açılır.
+- Şerit başına: ajan ve alt ajan etiketi, üzerinde çalışılan not ve eylem, okuma ve yazma sayıları, 60 saniyelik etkinlik çizgisi.
+- Son olaylar akışı. Bir nota tıklayınca açılır.
+- Dokunulan notların mini haritası, seçili efekt stiliyle çizilir.
+- Son 15 dakikanın (en fazla 5000 olay) 1x, 4x ya da 16x hızda tekrar oynatılması. Tekrar oynatma hiçbir dosyaya yazmaz.
+- Graf, Yerel graf, Galaxy View ve Mindscape görünümlerinde alt yazı şeridi. Kompakt ya da tam olabilir; sabitlenebilir ya da 20 saniye sessizlikten sonra kendiliğinden gizlenir.
+
+**Grafik efektleri**
+- Altı stil: Comet, Synapse, Ripple, Constellation, Heat, Minimal.
+- Ajan bağlantılı notlar arasında geçince darbe bağlantı boyunca ilerler. Yazma, oluşturma ve silme okumadan daha güçlü çizilir.
+- Ayarlar: süre (400 ile 6000 ms), yoğunluk (0,2 ile 1,5), eş zamanlı şerit sayısı (1 ile 12). Sistemin "hareketi azalt" ayarına uyar.
+- Efektler graf çizicisini yalnız okuyarak kullanır. Bir görünüm okunamazsa (örneğin eski bir Obsidian çizicisi) yalnız alt yazılar çalışır ve bir kez bildirim çıkar.
+
+**Ajanlar ve renkler**
+- Bilinen ajanlar için sabit temel renkler; diğerleri ve alt ajanlar için türetilmiş renkler. Ayarlardan her rengi değiştirebilirsin.
+- Renk körlüğüne uygun palet (Okabe-Ito).
+- "Sen" şeridi, hiçbir ajanın bildirmediği kasa değişikliklerini (`.md`, `.canvas`, `.base` dosyalarının oluşturulması, değiştirilmesi, silinmesi, yeniden adlandırılması) gösterir. **Kasa değişikliklerini göster** ayarıyla kapatılır.
+
+**Gizlilik denetimleri**
+- Monitörden ya da komut paletinden duraklat ve sürdür. Duraklatma, CLI yazıcılarının da uyduğu bir `paused` bayrağı yazar.
+- Hariç tutulan yollar (satır başına bir glob, örneğin `Private/**`) eklentide uygulanır ve CLI için `<kasa>/.agent-pulse/config.json` dosyasına yansıtılır.
+- Ekran görüntüsü ve ekran paylaşımı için **Not adlarını bulanıklaştır**.
+- **Olay günlüğünü temizle**, bu kasanın kayıtlı olaylarını siler.
+
+**Diğer**
+- 12 arayüz dili: English, Türkçe, Deutsch, Español, Français, Italiano, Português, 中文, 日本語, 한국어, Русский, Polski. Varsayılan olarak Obsidian'ın dilini izler.
+- Eski Cortex Graph günlüğünü (`.cortex/activity.jsonl`) açarsan okur. Eklenti ilk yüklendiğinde bu dosya varsa kendiliğinden açılır.
+- Komutlar: monitörü aç/kapat, duraklat/sürdür, demoyu başlat/durdur (45 saniye), hook örneğini kopyala.
+
+## Teknik başvuru
+
+### Harness destek tablosu
+
+"Doğrulandı", yazarın uçtan uca canlı denediği anlamına gelir. "En iyi çaba", hook yapılandırmasının ve yük çözümlemesinin harness'in herkese açık belgelerine dayandığı ve `cli/src/tests.rs` içindeki birim testlerle sınandığı, ama canlı çalıştırılmadığı anlamına gelir. Ayrıntılar ve kaynaklar: [docs/HARNESSES.md](docs/HARNESSES.md).
+
+| Harness | Okuma | Yazma | Alt ajanlar | Yapılandırma dosyası | Durum |
+|---|---|---|---|---|---|
+| Claude Code | `Read`, basit kabuk okumaları | `Write`, `Edit`, `MultiEdit`, `NotebookEdit` | Var (`SubagentStart`, `SubagentStop`, `agent_id`) | `~/.claude/settings.json` | Doğrulandı |
+| Codex | Yalnız kabuk okumaları (`cat`, `head`, `Get-Content`, `sed -n`) | `apply_patch` (ekle, güncelle, sil, taşı) | Yalnız başlangıç ve bitiş olayları | `~/.codex/hooks.json` (`/hooks` ile güven ver) | Doğrulandı |
+| Antigravity | `read_file`, `view_file` | `write_file`, `edit_file`, `write_to_file`, `replace_file_content`, `multi_replace_file_content` | Var (alt konuşma kimlikleri) | `~/.gemini/config/hooks.json` | Doğrulandı (`agy` CLI) |
+| Gemini CLI | `read_file`, `read_many_files` | `write_file`, `replace` | Yok | `~/.gemini/settings.json` | En iyi çaba |
+| Qwen Code | `read_file`, `read_many_files` | `write_file`, `edit` | Var (`agent_id`, başlangıç ve bitiş) | `~/.qwen/settings.json` | En iyi çaba |
+| Kimi CLI | `ReadFile` | `WriteFile`, `StrReplaceFile` | Yok | `~/.kimi/config.toml` | En iyi çaba |
+| Cursor | `beforeReadFile` | `afterFileEdit` | Başlangıç ve bitiş olayları | `~/.cursor/hooks.json` | En iyi çaba |
+| Copilot CLI | `view` | `create`, `edit` | Yük `agentId` taşıyorsa var | `~/.copilot/hooks/agent-pulse.json` | En iyi çaba |
+| Crush | `view` | `write`, `edit` | Yok | `crush.json` | En iyi çaba |
+| Droid | `Read` | `Edit`, `MultiEdit`, `Create`, `Write` | Yalnız bitiş olayları | `~/.factory/settings.json` | En iyi çaba |
+| opencode | `read` | `write`, `edit` | Yok | `~/.config/opencode/plugins/agent-pulse.js` | En iyi çaba |
+| MCP yedeği (Cline, Roo Code, ...) | Köprünün bildirdiği her şey | Köprünün bildirdiği her şey | İsteğe bağlı (`--sub`) | Yok. `agent-pulse emit` çağır | En iyi çaba |
+
+Arama araçları (`grep`, `glob`, `find`) yok sayılır. Hook'lar yalnız yerleşik araçlarda tetiklenir; bu yüzden rastgele bir betikle yapılan okuma görülmez.
+
+### CLI komutları
+
+| Komut | Ne yapar |
+|---|---|
+| `agent-pulse hook --agent <ad> [--vault <yol>]...` | stdin'den bir hook yükü okur ve günlüğe yazar. Sessizdir, her zaman 0 koduyla çıkar. |
+| `agent-pulse emit --agent <a> --op <op> --path <p> [--vault V] [--session s] [--sub s] [--from p] [--tool t]` | Elle tek bir olay yazar. |
+| `agent-pulse register <kasa>` / `unregister <kasa>` / `vaults` | `~/.agent-pulse/vaults.json` dosyasını yönetir. `register` ayrıca `<kasa>/.agent-pulse/` klasörünü oluşturur. |
+| `agent-pulse snippet <harness>` | Hook yapılandırmasını ve konacağı yeri yazdırır. |
+| `agent-pulse doctor` | Kasaları, açık izin klasörünü, yapılandırmayı, yazma erişimini ve son olayları denetler. |
+| `agent-pulse demo --vault V [--seconds 30]` | Kayıtlı bir kasaya sahte ajan etkinliği yazar. |
+
+Ortam değişkenleri: `AGENT_PULSE_VAULT` kasa ekler (işletim sisteminin yol ayırıcısıyla), `AGENT_PULSE_DEBUG=1` atlanan olayların nedenini yazar. Daha fazlası [cli/README.md](cli/README.md) dosyasında.
+
+### Dosyalar
+
+| Yol | Yazan | Amaç |
+|---|---|---|
+| `<kasa>/.agent-pulse/events.jsonl` | CLI | Olay günlüğü. 512 KiB'ı aşınca `events.1.jsonl` dosyasına döner. |
+| `<kasa>/.agent-pulse/config.json` | Eklenti (hariç tutma listesi), sen | `{"exclude":["Private/**"],"extensions":["md","canvas","base"]}`; iki anahtar da isteğe bağlı. Bozuk bir dosya o kasa için tüm kayıtları durdurur. |
+| `<kasa>/.agent-pulse/paused` | Eklenti | Duraklatma bayrağı. Var olduğu sürece yazıcılar atlar. |
+| `~/.agent-pulse/vaults.json` | CLI, eklenti (**Kur**) | CLI'nin yazabileceği kasaların kaydı. |
+| `<kasa>/.obsidian/plugins/agent-pulse/data.json` | Obsidian | Eklenti ayarları. |
+
+### Olay protokolü
+
+Satır başına bir JSON nesnesi. Tüm alanlar ve kurallar: [PROTOCOL.md](PROTOCOL.md).
+
+```json
+{"v":1,"ts":1766246400123,"agent":"claude","session":"8f2c1a","sub":"a91b","subType":"Explore","op":"read","path":"Projects/Atlas.md","tool":"Read"}
+```
+
+`op` değeri `read`, `write`, `create`, `delete`, `rename`, `search`, `start` ya da `stop` olur. `path` her zaman kasaya göre göreli ve `/` ayırıcılıdır. `start` ve `stop` bir oturumu ya da alt ajanı işaretler, yol taşımaz. Eklenti mutlak yolları, `..` içeren yolları, gizli bölümleri, denetim karakterlerini ve 16 KiB'ı aşan satırları reddeder.
+
+### Başka graf eklentileriyle bütünleştirme
+
+Agent Pulse kabul ettiği her olayı bir çalışma alanı olayı olarak yeniden yayımlar ve küçük bir API sunar. İkisi de sürümlüdür (`version: 1`).
+
+Aşağıdaki TypeScript örneği İngilizce bölümdekiyle aynıdır:
+
+```ts
+import { Events, Plugin } from 'obsidian';
+
+interface PulseEvent {
+  id: number; ts: number; agent: string; sub?: string; subType?: string;
+  op: 'read' | 'write' | 'create' | 'delete' | 'rename' | 'search' | 'start' | 'stop';
+  path?: string; from?: string;
+  color: string; lane: string; label: string; linkedToPrev: boolean; prev?: string;
+}
+interface AgentPulseApi {
+  version: 1;
+  on(cb: (ev: PulseEvent) => void): () => void;      // aboneliği bırakma işlevini döndürür
+  recent(ms?: number): PulseEvent[];                  // en yeni sonda
+  colorFor(agent: string, sub?: string): string;      // CSS hex, temaya uyarlanmış
+  style(): { name: string; durationMs: number; intensity: number };
+  claimNative(viewType: string): () => void;          // bırakma işlevini döndürür
+}
+
+export default class MyGraphPlugin extends Plugin {
+  onload() {
+    // Seçenek A: çalışma alanı olayı, ek kurulum gerekmez
+    const ws = this.app.workspace as unknown as Events;
+    this.registerEvent(ws.on('agent-pulse:event', (...args: unknown[]) => {
+      const ev = args[0] as PulseEvent;
+      if (ev.path) this.pulse(ev.path, ev.color);
+    }));
+
+    // Seçenek B: API; renkler, geçmiş ve bir görünümü üstlenmek için
+    this.app.workspace.onLayoutReady(() => {
+      const api = (this.app as any).plugins?.plugins?.['agent-pulse']?.api as AgentPulseApi | undefined;
+      if (api?.version !== 1) return;
+      this.register(api.claimNative('galaxy-view'));  // aşağıya bak
+      for (const ev of api.recent(60_000)) this.pulse(ev.path, ev.color);
+    });
+  }
+  pulse(path: string | undefined, color: string) { /* çiz */ }
+}
+```
+
+`claimNative(görünümTürü)`, bir görünümün darbeleri kendisinin çizdiğini Agent Pulse'a bildirir. Agent Pulse o görünüm türü için kendi tuval katmanını atlar, yalnız alt yazı şeridini korur. Bu, Agent Pulse'ın zaten kapsadığı görünüm türleri için anlamlıdır: `graph`, `localgraph`, `galaxy-view` ve `mindscape-view`. Mindscape tam olarak bunu yapar. Başka bir görünüm türü için olaya abone ol ve kendi efektlerini çiz.
+
+### Geliştirme
+
+```sh
+npm ci
+npm run build   # tsc + esbuild → dist/
+npm test        # vitest
+npm run lint
+cd cli && cargo test
+```
+
+## Gizlilik ve güvenlik
+
+<a id="gizlilik-ve-guvenlik"></a>
+
+Agent Pulse, ajanların neye dokunduğunu notlarının ikinci bir kopyasına dönüşmeden göstermek için tasarlandı.
+
+**Ne okur**
+- `<kasa>/.agent-pulse/events.jsonl` (ve `events.1.jsonl`); eski seçeneği açtıysan `.cortex/activity.jsonl`.
+- Obsidian'ın kendi kasa olayları (oluşturma, değiştirme, silme, yeniden adlandırma) ve bağlantı dizini; "Sen" şeridini çizmek ve hangi notların bağlı olduğunu bilmek için.
+- Darbeleri düğümlere yerleştirmek için graf çizicisinin salt okunur özellikleri.
+- CLI, stdin'deki hook yükünü, `~/.agent-pulse/vaults.json` dosyasını ve her kasanın `config.json` dosyasını okur. Bir notun var olup olmadığına bakar ama notu okumak için hiçbir zaman açmaz. Tek istisna `agent-pulse demo`: inandırıcı sahte etkinlik üretmek için notların bağlantılarını tarar.
+
+**Ne yazar**
+- Olayları yalnız `<kasa>/.agent-pulse/events.jsonl` dosyasına. Günlük dosyası düz bir dosya olmalıdır: CLI sembolik ve sabit bağlantıları reddeder.
+- Eklentiden, `<kasa>/.agent-pulse/config.json` ve `paused` bayrağı.
+- Kasanın dışında, **Kur**'a bastığında ya da `agent-pulse register` çalıştırdığında `~/.agent-pulse/vaults.json`. Eklenti, çözümleyemediği bir kaydın üzerine yazmaz.
+- Eklenti ayarları, Obsidian'ın `data.json` dosyasında.
+- Notlarını hiçbir zaman düzenlemez, taşımaz ya da silmez.
+
+**Bir olay ne içerir:** ajan kimliği, özetlenmiş oturum kimliği, özetlenmiş alt ajan kimliği, alt ajan türü, araç adı, isteğe bağlı bir model etiketi, işlem ve kasaya göre göreli yol. Not içeriğini, istemleri, araç çıktısını ve mutlak yolları hiçbir zaman içermez. Oturum ve alt ajan kimlikleri, SHA-256 özetinin ilk 12 onaltılık karakteridir.
+
+**CLI, bir şeyi kaydetmeden önce şunları zorunlu tutar**
+- Kasa açık izinli (`.agent-pulse` klasörü var) ve duraklatılmamış olmalı.
+- Varsayılan olarak yalnız `md`, `canvas` ve `base` dosyaları, yalnız kayıtlı bir kasanın içinde ve `.` ile başlayan bölümü olan hiçbir yol.
+- Hariç tutma glob'ların, büyük küçük harf ayırt etmeden, her şeyden önce gelir. `config.json` bozuksa hiçbir şey kaydedilmez (güvenli tarafta kalır).
+- `..` içeren yollar, UNC yolları, `$` açılımları, Windows alternatif veri akışları ve kasadan dışarı çıkan sembolik bağlantılar reddedilir.
+
+**Ağ ve telemetri:** yok. Ne eklenti ne de CLI bir ağ bağlantısı açar; analitik ya da güncelleme denetimi de yoktur. Ağ yalnız kurulum betiklerinde kullanılır: sen çalıştırınca GitHub'dan bir sürüm indirir ve SHA-256 sağlama toplamını doğrularlar.
+
+**Bilmen gerekenler**
+- Not adları ve klasör yolları günlükte düz metin olarak durur; kasa klasörünü okuyabilen herkes bunları okuyabilir. Bir eşitleme ya da yedekleme aracı gizli klasörleri de alıyorsa `.agent-pulse/` klasörünü onun yok sayma listesine ekle.
+- Günlük güvenilmeyen bir girdidir: başka bir program ona satır ekleyebilir. Eklenti her satırı doğrular; kötü bir satırın yapabileceği en fazla var olan bir nota darbe göstermektir.
+- Hook'lar eşleşen her araç çağrısında kullanıcı yetkinle çalışır. Bir örneği yapıştırmadan önce oku. Seninkinde `agent-pulse hook --agent <ad>` dışında bir şey olmamalı.
+- Bir `Bash` ya da `PowerShell` hook yükü, ajanın çalıştırdığı komutu içerir. CLI onu yalnız tek dosyalık basit bir okumayı bulmak için inceler, hiçbir yere kaydetmez.
+
+## Katkıda bulunanlar ve lisans
+
+[Yiğit Yıldız](https://github.com/yigityildiz0) yaptı. MIT lisanslı, bkz. [LICENSE](LICENSE). Renk körlüğüne uygun palet: Okabe ve Ito. Eski günlük biçimi Cortex Graph'ın kullandığı biçimdir. Değişiklikler [CHANGELOG.md](CHANGELOG.md) dosyasında listelenir.
+
+## İlgili projeler
+
+| Proje | Nedir |
+|---|---|
+| [Mindscape](https://github.com/yigityildiz0/obsidian-mindscape) | Agent Pulse olaylarını kendi içinde çizen, kasanın 3B görünümü. |
+| [Orkestra](https://github.com/yigityildiz0/orkestra) | Alt ajan işini Claude, Codex, Gemini ve ücretsiz modeller arasında yönlendiren bir Claude Code skill'i. |
+| [Claude Pixel Office](https://github.com/yigityildiz0/claude-pixel-office) | Her Claude Code alt ajanının kendi masasında oturduğu piksel sanatı bir ofis. |

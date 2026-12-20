@@ -1,0 +1,460 @@
+import { FileSystemAdapter, Notice, Plugin, TAbstractFile, TFile } from 'obsidian';
+import { existsSync, promises as fsp } from 'fs';
+import { homedir } from 'os';
+import { join } from 'path';
+import { laneLabel } from './agents';
+import { PulseBus, type PulseEvent } from './bus';
+import { colorFor as computeColor, parseCssColor, toHex } from './colors';
+import { Demo } from './demo';
+import { Animator } from './effects/Animator';
+import { Scene, type StyleName, type StyleOpts } from './effects/Scene';
+import { LANGS, resolveLang, setLang, t } from './i18n';
+import { LaneTracker } from './lanes';
+import { OverlayManager } from './overlays/OverlayManager';
+import { globToRegExp, isExcluded, parseLine, type Op, type ProtocolEvent } from './protocol';
+import { FileTail } from './sources/FileTail';
+import { DEFAULTS, mergeSettings, type PulseSettings } from './settings';
+import { Monitor } from './ui/Monitor';
+import { PulseSettingTab, openHookModal } from './ui/SettingsTab';
+
+const DIR = '.agent-pulse';
+const POLL_MS = 300;
+const HISTORY_BYTES = 256 * 1024;
+/** Vault events wait this long so a slower agent report for the same file can suppress them. */
+const VAULT_DELAY_MS = 700;
+const VAULT_EXTS = new Set(['md', 'canvas', 'base']);
+
+export interface AgentPulseApi {
+	version: 1;
+	on(cb: (ev: PulseEvent) => void): () => void;
+	recent(ms?: number): PulseEvent[];
+	colorFor(agent: string, sub?: string): string;
+	style(): { name: StyleName; durationMs: number; intensity: number };
+	claimNative(viewType: string): () => void;
+}
+
+export default class AgentPulsePlugin extends Plugin {
+	settings: PulseSettings = DEFAULTS;
+	bus!: PulseBus;
+	lanes = new LaneTracker();
+	scene!: Scene;
+	animator = new Animator();
+	overlays!: OverlayManager;
+	monitor!: Monitor;
+	demo!: Demo;
+	api!: AgentPulseApi;
+
+	private vaultBase: string | null = null;
+	private tails: FileTail[] = [];
+	private pollTimer = 0;
+	private uiTimer = 0;
+	private vaultTimers = new Set<number>();
+	private claims = new Map<string, number>();
+	private excludeRes: RegExp[] = [];
+	private colorCache = new Map<string, string>();
+	private background = '#1E1E1E';
+	private reducedMotion = false;
+	private statusEl: HTMLElement | null = null;
+	private limitedNotified = false;
+
+	async onload(): Promise<void> {
+		this.settings = mergeSettings(await this.loadData());
+		if (this.settings.language !== 'auto' && !LANGS.some((l) => l.code === this.settings.language)) this.settings.language = 'auto';
+		setLang(resolveLang(this.settings.language));
+		const adapter = this.app.vault.adapter;
+		this.vaultBase = adapter instanceof FileSystemAdapter ? adapter.getBasePath() : null;
+		this.applyExclude();
+
+		const mql = window.matchMedia('(prefers-reduced-motion: reduce)');
+		this.reducedMotion = mql.matches;
+		const onMotion = () => {
+			this.reducedMotion = mql.matches;
+			this.applyStyle();
+		};
+		mql.addEventListener('change', onMotion);
+		this.register(() => mql.removeEventListener('change', onMotion));
+
+		this.scene = new Scene(this.styleOpts());
+		this.register(() => this.animator.destroy());
+		this.bus = new PulseBus({
+			colorFor: (a, s) => this.colorFor(a, s),
+			label: (a, st, s) => laneLabel(a, st, s),
+			links: () => this.app.metadataCache.resolvedLinks,
+			broadcast: (ev) => this.app.workspace.trigger('agent-pulse:event', ev),
+			now: () => Date.now(),
+		});
+		this.bus.paused = this.pauseFlagExists();
+		this.register(this.bus.on((ev) => this.onPulse(ev)));
+		this.demo = new Demo(this.app, (e) => this.handleEvent(e), () => {
+			new Notice(t('noticeDemoStop'));
+			this.scheduleUi();
+		});
+		this.register(() => this.demo.stop());
+
+		this.api = {
+			version: 1,
+			on: (cb) => this.bus.on(cb),
+			recent: (ms) => this.bus.recent(ms),
+			colorFor: (agent, sub) => this.colorFor(agent, sub),
+			style: () => ({ name: this.settings.style, durationMs: this.settings.durationMs, intensity: this.settings.intensity }),
+			claimNative: (viewType) => this.claimNative(viewType),
+		};
+
+		this.overlays = new OverlayManager(this);
+		this.register(() => this.overlays.destroy());
+		this.monitor = this.addChild(new Monitor(this));
+
+		this.statusEl = this.addStatusBarItem();
+		this.statusEl.addClass('ap-status', 'mod-clickable');
+		this.registerDomEvent(this.statusEl, 'click', () => this.monitor.toggle());
+		this.addRibbonIcon('activity', t('ribbon'), () => this.monitor.toggle());
+
+		this.addCommand({ id: 'toggle-monitor', name: t('cmdToggleMonitor'), callback: () => this.monitor.toggle() });
+		this.addCommand({ id: 'toggle-pause', name: t('cmdPause'), callback: () => this.togglePause() });
+		this.addCommand({ id: 'toggle-demo', name: t('cmdDemo'), callback: () => this.toggleDemo() });
+		this.addCommand({ id: 'copy-hook-snippet', name: t('cmdSnippet'), callback: () => openHookModal(this.app) });
+		this.addSettingTab(new PulseSettingTab(this.app, this));
+
+		this.registerEvent(this.app.workspace.on('layout-change', () => this.overlays.refresh()));
+		this.registerEvent(this.app.workspace.on('css-change', () => this.recolor()));
+		this.registerInterval(window.setInterval(() => this.tick(), 1000));
+		this.register(() => {
+			this.stopSources();
+			window.clearTimeout(this.uiTimer);
+			for (const id of this.vaultTimers) window.clearTimeout(id);
+			this.vaultTimers.clear();
+		});
+
+		this.app.workspace.onLayoutReady(() => {
+			this.background = this.readBackground();
+			this.colorCache.clear();
+			if (this.settings.legacyCortex === undefined && this.vaultBase) {
+				this.settings.legacyCortex = existsSync(join(this.vaultBase, '.cortex', 'activity.jsonl'));
+				void this.saveSettings();
+			}
+			this.registerVaultEvents();
+			this.restartSources();
+			this.overlays.refresh();
+			if (this.settings.monitor.open) this.monitor.show();
+			this.updateStatus();
+		});
+	}
+
+	async saveSettings(): Promise<void> {
+		await this.saveData(this.settings);
+	}
+
+	// --- events ---
+
+	/** Single entry point for every source: privacy filter, then the bus. */
+	handleEvent(e: ProtocolEvent, meta: { label?: string; history?: boolean } = {}): void {
+		if (e.path && isExcluded(e.path, this.excludeRes)) return;
+		if (e.from && isExcluded(e.from, this.excludeRes)) delete e.from;
+		this.bus.ingest(e, meta);
+	}
+
+	private onPulse(ev: PulseEvent): void {
+		const now = Date.now();
+		if (!ev.replay) this.lanes.update(ev, now);
+		if (ev.path) {
+			this.scene.add(ev, now);
+			this.animator.kick();
+		}
+		this.scheduleUi();
+	}
+
+	private registerVaultEvents(): void {
+		const queue = (op: Op, file: TAbstractFile, from?: string) => {
+			if (!this.settings.enabled || !this.settings.showVaultChanges || !(file instanceof TFile) || !VAULT_EXTS.has(file.extension)) return;
+			const path = file.path;
+			const at = Date.now();
+			const id = window.setTimeout(() => {
+				this.vaultTimers.delete(id);
+				if (this.bus.agentPaths.suppresses(path, at)) return;
+				const e: ProtocolEvent = { v: 1, ts: at, agent: 'human', op, path };
+				if (from) e.from = from;
+				this.handleEvent(e, { label: t('vaultChange') });
+			}, VAULT_DELAY_MS);
+			this.vaultTimers.add(id);
+		};
+		this.registerEvent(this.app.vault.on('modify', (f) => queue('write', f)));
+		this.registerEvent(this.app.vault.on('create', (f) => queue('create', f)));
+		this.registerEvent(this.app.vault.on('delete', (f) => queue('delete', f)));
+		this.registerEvent(this.app.vault.on('rename', (f, old) => queue('rename', f, old)));
+	}
+
+	// --- sources ---
+
+	private eventsPath(name = 'events.jsonl'): string | null {
+		return this.vaultBase ? join(this.vaultBase, DIR, name) : null;
+	}
+
+	restartSources(): void {
+		this.stopSources();
+		const base = this.vaultBase;
+		if (!this.settings.enabled || !base) return;
+		const onLine = (line: string, history: boolean) => {
+			const e = parseLine(line, Date.now());
+			if (e) this.handleEvent(e, { history });
+		};
+		const primary = this.eventsPath();
+		const rotated = this.eventsPath('events.1.jsonl');
+		if (primary && rotated) {
+			this.tails.push(new FileTail(primary, { rotatedPath: rotated, historyBytes: HISTORY_BYTES, onShrink: 'start', onLine }));
+		}
+		if (this.settings.legacyCortex) {
+			// Cortex trims its log in place, so a shrink means "skip what is there".
+			this.tails.push(new FileTail(join(base, '.cortex', 'activity.jsonl'), { onShrink: 'end', onLine }));
+		}
+		const poll = () => {
+			for (const tail of this.tails) {
+				tail.poll().catch((err) => console.error('Agent Pulse: could not read event log', err));
+			}
+		};
+		poll();
+		this.pollTimer = window.setInterval(poll, POLL_MS);
+	}
+
+	private stopSources(): void {
+		window.clearInterval(this.pollTimer);
+		this.pollTimer = 0;
+		this.tails = [];
+	}
+
+	// --- colours, style, privacy ---
+
+	colorFor(agent: string, sub?: string): string {
+		const key = `${agent}\u0000${sub ?? ''}`;
+		let c = this.colorCache.get(key);
+		if (!c) {
+			c = computeColor(agent, sub, { background: this.background, colorBlind: this.settings.colorBlind, overrides: this.settings.colorOverrides });
+			this.colorCache.set(key, c);
+		}
+		return c;
+	}
+
+	/** Theme, palette or override changed. */
+	recolor(): void {
+		this.background = this.readBackground();
+		this.colorCache.clear();
+		this.lanes.recolor((a, s) => this.colorFor(a, s));
+		this.scheduleUi();
+	}
+
+	private readBackground(): string {
+		const doc = activeDocument;
+		const probe = doc.body.createDiv({ cls: 'ap-bg-probe' });
+		const rgb = parseCssColor(doc.defaultView?.getComputedStyle(probe).backgroundColor ?? '');
+		probe.remove();
+		if (rgb) return toHex(rgb);
+		return doc.body.hasClass('theme-light') ? '#FFFFFF' : '#1E1E1E';
+	}
+
+	styleOpts(): StyleOpts {
+		const s = this.settings;
+		return { name: s.style, durationMs: s.durationMs, intensity: s.intensity, maxLanes: s.maxLanes, reducedMotion: this.reducedMotion };
+	}
+
+	applyStyle(): void {
+		if (this.scene) this.scene.opts = this.styleOpts();
+	}
+
+	setStyle(name: StyleName): void {
+		this.settings.style = name;
+		this.applyStyle();
+		void this.saveSettings();
+		this.scheduleUi();
+	}
+
+	setBlur(on: boolean): void {
+		this.settings.blurNames = on;
+		void this.saveSettings();
+		this.scheduleUi();
+	}
+
+	applyExclude(): void {
+		this.excludeRes = this.settings.exclude.map(globToRegExp);
+	}
+
+	applyLanguage(): void {
+		setLang(resolveLang(this.settings.language));
+		this.monitor.rebuild();
+		this.overlays.rebuild();
+		this.updateStatus();
+	}
+
+	// --- native claims (Mindscape) ---
+
+	isClaimed(viewType: string): boolean {
+		return (this.claims.get(viewType) ?? 0) > 0;
+	}
+
+	private claimNative(viewType: string): () => void {
+		this.claims.set(viewType, (this.claims.get(viewType) ?? 0) + 1);
+		this.overlays.refresh();
+		let released = false;
+		return () => {
+			if (released) return;
+			released = true;
+			this.claims.set(viewType, Math.max(0, (this.claims.get(viewType) ?? 1) - 1));
+			this.overlays.refresh();
+		};
+	}
+
+	notifyLimited(): void {
+		if (this.limitedNotified) return;
+		this.limitedNotified = true;
+		new Notice(t('noticeLimited'));
+	}
+
+	// --- UI glue ---
+
+	scheduleUi(): void {
+		if (this.uiTimer) return;
+		this.uiTimer = window.setTimeout(() => {
+			this.uiTimer = 0;
+			this.monitor.refresh();
+			this.overlays.renderCaptions(Date.now());
+			this.updateStatus();
+		}, 120);
+	}
+
+	private tick(): void {
+		const now = Date.now();
+		this.lanes.prune(now);
+		this.scene.sweep(now);
+		if (now - this.lanes.lastEventAt < 90_000) {
+			this.monitor.tick(now);
+			this.overlays.renderCaptions(now);
+		}
+		this.updateStatus();
+	}
+
+	updateStatus(): void {
+		if (!this.statusEl) return;
+		const n = this.lanes.active(Date.now()).length;
+		const text = t('statusBar', { n });
+		if (this.statusEl.getText() !== text) this.statusEl.setText(text);
+		this.statusEl.setAttr('aria-label', t('statusBarTip', { n }));
+		this.statusEl.toggleClass('is-active', n > 0);
+		this.statusEl.toggleClass('is-paused', this.bus.paused);
+	}
+
+	openNote(path: string): void {
+		const f = this.app.vault.getFileByPath(path);
+		if (f) void this.app.workspace.getLeaf(false).openFile(f);
+	}
+
+	openSettings(): void {
+		const setting = (this.app as unknown as { setting?: { open?: () => void; openTabById?: (id: string) => void } }).setting;
+		setting?.open?.();
+		setting?.openTabById?.(this.manifest.id);
+	}
+
+	toggleDemo(): void {
+		if (this.demo.running) {
+			this.demo.stop();
+			return;
+		}
+		if (this.demo.start()) new Notice(t('noticeDemoStart'));
+		else new Notice(t('noticeDemoNeedNotes'));
+		this.scheduleUi();
+	}
+
+	// --- files in <vault>/.agent-pulse and ~/.agent-pulse ---
+
+	isVaultSetUp(): boolean {
+		return !!this.vaultBase && existsSync(join(this.vaultBase, DIR));
+	}
+
+	private pauseFlagExists(): boolean {
+		return !!this.vaultBase && existsSync(join(this.vaultBase, DIR, 'paused'));
+	}
+
+	togglePause(): void {
+		const paused = !this.bus.paused;
+		this.bus.paused = paused;
+		if (this.vaultBase && this.isVaultSetUp()) {
+			const flag = join(this.vaultBase, DIR, 'paused');
+			const op = paused ? fsp.writeFile(flag, '') : fsp.rm(flag, { force: true });
+			op.catch((err) => console.error('Agent Pulse: could not update the pause flag', err));
+		}
+		new Notice(paused ? t('noticePaused') : t('noticeResumed'));
+		this.scheduleUi();
+	}
+
+	async setupVault(): Promise<boolean> {
+		const base = this.vaultBase;
+		if (!base) {
+			new Notice(t('noticeNoFolder'));
+			return false;
+		}
+		try {
+			await fsp.mkdir(join(base, DIR), { recursive: true });
+			await this.writeVaultConfig();
+			const regDir = join(homedir(), '.agent-pulse');
+			const regFile = join(regDir, 'vaults.json');
+			await fsp.mkdir(regDir, { recursive: true });
+			let reg: { vaults?: unknown } = {};
+			let raw: string | null = null;
+			try {
+				raw = await fsp.readFile(regFile, 'utf8');
+			} catch (err) {
+				if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+			}
+			if (raw !== null && raw.trim()) {
+				// Never overwrite a registry we cannot parse: it may list other vaults.
+				const parsed: unknown = JSON.parse(raw);
+				if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`${regFile} is not a JSON object`);
+				reg = parsed;
+			}
+			const vaults = Array.isArray(reg.vaults) ? reg.vaults.filter((v): v is string => typeof v === 'string') : [];
+			const me = base.replace(/\\/g, '/');
+			const norm = (v: string) => v.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+			if (!vaults.some((v) => norm(v) === norm(me))) vaults.push(me);
+			await fsp.writeFile(regFile, `${JSON.stringify({ ...reg, vaults }, null, 2)}\n`, 'utf8');
+			this.restartSources();
+			new Notice(t('noticeSetupDone'));
+			return true;
+		} catch (err) {
+			console.error('Agent Pulse: setup failed', err);
+			new Notice(t('noticeSetupFailed', { error: err instanceof Error ? err.message : String(err) }));
+			return false;
+		}
+	}
+
+	/** Mirror the exclude list into <vault>/.agent-pulse/config.json so CLI writers honour it. */
+	async writeVaultConfig(): Promise<void> {
+		if (!this.vaultBase || !this.isVaultSetUp()) return;
+		const file = join(this.vaultBase, DIR, 'config.json');
+		let cfg: Record<string, unknown> = {};
+		try {
+			const parsed: unknown = JSON.parse(await fsp.readFile(file, 'utf8'));
+			if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) cfg = parsed as Record<string, unknown>;
+		} catch {
+			/* no config yet */
+		}
+		const next = `${JSON.stringify({ ...cfg, exclude: this.settings.exclude }, null, 2)}\n`;
+		try {
+			await fsp.writeFile(file, next, 'utf8');
+		} catch (err) {
+			console.error('Agent Pulse: could not write config.json', err);
+		}
+	}
+
+	async clearLog(): Promise<void> {
+		try {
+			const primary = this.eventsPath();
+			const rotated = this.eventsPath('events.1.jsonl');
+			if (primary && existsSync(primary)) await fsp.writeFile(primary, '');
+			if (rotated) await fsp.rm(rotated, { force: true });
+			this.bus.clear();
+			this.lanes.clear();
+			this.scene.clear();
+			this.scheduleUi();
+			new Notice(t('noticeLogCleared'));
+		} catch (err) {
+			new Notice(t('noticeLogFailed', { error: err instanceof Error ? err.message : String(err) }));
+		}
+	}
+}

@@ -1,0 +1,90 @@
+import type { LangPref } from './i18n';
+import { STYLES, type StyleName } from './effects/Scene';
+
+export interface MonitorGeom {
+	open: boolean;
+	collapsed: boolean;
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+}
+
+export interface PulseSettings {
+	language: LangPref;
+	enabled: boolean;
+	/** undefined = decide on first load (on if the legacy file exists). */
+	legacyCortex?: boolean;
+	showVaultChanges: boolean;
+	style: StyleName;
+	durationMs: number;
+	intensity: number;
+	maxLanes: number;
+	captions: boolean;
+	captionCompact: boolean;
+	captionPinned: boolean;
+	colorBlind: boolean;
+	colorOverrides: Record<string, string>;
+	blurNames: boolean;
+	exclude: string[];
+	monitor: MonitorGeom;
+}
+
+export const DEFAULTS: PulseSettings = {
+	language: 'auto',
+	enabled: true,
+	showVaultChanges: true,
+	style: 'comet',
+	durationMs: 1800,
+	intensity: 1,
+	maxLanes: 6,
+	captions: true,
+	captionCompact: false,
+	captionPinned: false,
+	colorBlind: false,
+	colorOverrides: {},
+	blurNames: false,
+	exclude: [],
+	monitor: { open: false, collapsed: false, x: -1, y: -1, w: 380, h: 480 },
+};
+
+const clampNum = (v: unknown, lo: number, hi: number, d: number) =>
+	typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d;
+
+/** Merge stored data over defaults, dropping wrong types. */
+export function mergeSettings(raw: unknown): PulseSettings {
+	const o = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof PulseSettings, unknown>>;
+	const m = (o.monitor && typeof o.monitor === 'object' ? o.monitor : {}) as Partial<Record<keyof MonitorGeom, unknown>>;
+	const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
+	const s: PulseSettings = {
+		language: typeof o.language === 'string' ? (o.language as LangPref) : DEFAULTS.language,
+		enabled: bool(o.enabled, DEFAULTS.enabled),
+		showVaultChanges: bool(o.showVaultChanges, DEFAULTS.showVaultChanges),
+		style: STYLES.includes(o.style as StyleName) ? (o.style as StyleName) : DEFAULTS.style,
+		durationMs: clampNum(o.durationMs, 400, 6000, DEFAULTS.durationMs),
+		intensity: clampNum(o.intensity, 0.2, 1.5, DEFAULTS.intensity),
+		maxLanes: Math.round(clampNum(o.maxLanes, 1, 12, DEFAULTS.maxLanes)),
+		captions: bool(o.captions, DEFAULTS.captions),
+		captionCompact: bool(o.captionCompact, DEFAULTS.captionCompact),
+		captionPinned: bool(o.captionPinned, DEFAULTS.captionPinned),
+		colorBlind: bool(o.colorBlind, DEFAULTS.colorBlind),
+		colorOverrides: {},
+		blurNames: bool(o.blurNames, DEFAULTS.blurNames),
+		exclude: Array.isArray(o.exclude) ? o.exclude.filter((g): g is string => typeof g === 'string' && !!g.trim()) : [],
+		monitor: {
+			open: bool(m.open, DEFAULTS.monitor.open),
+			collapsed: bool(m.collapsed, DEFAULTS.monitor.collapsed),
+			x: clampNum(m.x, -1, 100_000, DEFAULTS.monitor.x),
+			y: clampNum(m.y, -1, 100_000, DEFAULTS.monitor.y),
+			w: clampNum(m.w, 240, 4000, DEFAULTS.monitor.w),
+			h: clampNum(m.h, 200, 4000, DEFAULTS.monitor.h),
+		},
+	};
+	if (typeof o.legacyCortex === 'boolean') s.legacyCortex = o.legacyCortex;
+	if (o.colorOverrides && typeof o.colorOverrides === 'object') {
+		for (const [k, v] of Object.entries(o.colorOverrides as Record<string, unknown>)) {
+			if (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) s.colorOverrides[k] = v;
+		}
+	}
+	return s;
+}
