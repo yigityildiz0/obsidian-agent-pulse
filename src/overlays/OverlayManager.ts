@@ -7,6 +7,7 @@ import { ADAPTERS, CAPTION_TYPES, type Adapter, type ViewProjector } from './ada
 
 /** Wait this long for a renderer to appear before declaring a view "limited". */
 const PROBE_GRACE_MS = 4000;
+const SURFACE_RECHECK_MS = 500;
 
 /** Make `el` a positioning context if it is not one; returns an undo function. */
 function ensurePositioned(el: HTMLElement): () => void {
@@ -29,6 +30,7 @@ class Attachment implements Surface {
 	private undoHosts: (() => void)[] = [];
 	// Layout cache: filled by observers, never read per frame.
 	private surf: HTMLElement | null = null;
+	private resolvedAt = 0;
 	private w = 0;
 	private h = 0;
 	private posDirty = true;
@@ -127,8 +129,13 @@ class Attachment implements Surface {
 			this.clear(canvas);
 			return false;
 		}
-		const surf = this.adapter.surface(this.view);
-		if (surf !== this.surf) this.observe(surf);
+		// The renderer swaps its element rarely; re-resolve at most every 500 ms (or when it left the DOM).
+		let surf = this.surf;
+		if (!surf || !surf.isConnected || now - this.resolvedAt > SURFACE_RECHECK_MS) {
+			this.resolvedAt = now;
+			surf = this.adapter.surface(this.view);
+			if (surf !== this.surf) this.observe(surf);
+		}
 		if (!surf) {
 			// Only probe for "limited" while the view is on screen; a background tab is not a failure.
 			if (this.view.containerEl.isShown() && now - this.born > PROBE_GRACE_MS) this.markLimited(canvas);

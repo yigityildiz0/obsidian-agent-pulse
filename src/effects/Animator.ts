@@ -13,6 +13,8 @@ export class Animator {
 	readonly quality: QualityGovernor;
 	caps: QualityCaps;
 	private surfaces = new Set<Surface>();
+	/** Array copy of `surfaces` for the frame loop (no Set iterator per frame); rebuilt on add/remove. */
+	private list: Surface[] = [];
 	private raf = 0;
 	private lastTs = 0;
 
@@ -32,7 +34,11 @@ export class Animator {
 
 	add(s: Surface): () => void {
 		this.surfaces.add(s);
-		return () => this.surfaces.delete(s);
+		this.list = Array.from(this.surfaces);
+		return () => {
+			this.surfaces.delete(s);
+			this.list = Array.from(this.surfaces);
+		};
 	}
 
 	kick(): void {
@@ -56,12 +62,15 @@ export class Animator {
 		}
 		const now = Date.now();
 		let more = false;
-		for (const s of this.surfaces) {
+		const list = this.list;
+		for (let i = 0; i < list.length; i++) {
+			const s = list[i] as Surface;
 			try {
 				if (s.draw(now)) more = true;
 			} catch (err) {
 				console.error('Agent Pulse: surface draw failed', err);
 				this.surfaces.delete(s);
+				this.list = Array.from(this.surfaces);
 			}
 		}
 		if (more) this.raf = window.requestAnimationFrame(this.frame);
@@ -77,6 +86,7 @@ export class Animator {
 		if (this.raf) window.cancelAnimationFrame(this.raf);
 		this.raf = 0;
 		this.surfaces.clear();
+		this.list = [];
 	}
 }
 

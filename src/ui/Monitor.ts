@@ -9,7 +9,7 @@ import { t, type StrKey } from '../i18n';
 import { IDLE_MS, type LaneState } from '../lanes';
 import type AgentPulsePlugin from '../main';
 import { Replayer } from '../replay';
-import { splitOverflow, StableOrder } from './limits';
+import { StableOrder } from './limits';
 
 const MIN_W = 240;
 const MIN_H = 200;
@@ -24,6 +24,8 @@ const BUSY_MS = 4000;
 const FEED_SIZE = 20;
 const MINI_NODES = 24;
 const SPEEDS = [1, 4, 16];
+const SPARK_W = 56;
+const SPARK_H = 14;
 
 export const STYLE_KEYS: Record<StyleName, StrKey> = {
 	comet: 'styleComet',
@@ -153,7 +155,8 @@ export class Monitor extends Component implements Surface {
 		this.replayer = new Replayer(
 			() => this.plugin.bus.recent(),
 			(ev) => this.plugin.bus.replay(ev),
-			() => this.updateReplay(),
+			// Replay steps every 50 ms; route through the plugin's 4 Hz UI throttle.
+			() => this.plugin.scheduleUi(),
 		);
 	}
 
@@ -257,7 +260,7 @@ export class Monitor extends Component implements Surface {
 		const feed = feedSec.createDiv({ cls: 'ap-feed', attr: { role: 'list' } });
 
 		const footer = root.createDiv({ cls: 'ap-mon-footer' });
-		const detailsBtn = footer.createEl('button', { cls: 'ap-details-toggle', attr: { 'aria-expanded': 'false', title: t('details') } });
+		const detailsBtn = footer.createEl('button', { cls: 'ap-details-toggle', attr: { 'aria-expanded': 'false', title: t('details'), 'aria-label': t('details') } });
 		setIcon(detailsBtn.createSpan({ cls: 'ap-details-chevron' }), 'chevron-right');
 		detailsBtn.createSpan({ cls: 'ap-details-label', text: t('details') });
 		detailsBtn.addEventListener('click', () => this.setDetails(!this.details));
@@ -316,7 +319,7 @@ export class Monitor extends Component implements Surface {
 			this.miniW = mini.clientWidth;
 			this.miniH = mini.clientHeight;
 			this.miniDirty = true;
-			this.drawMini(Date.now());
+			this.plugin.animator.kick();
 		});
 		ro.observe(mini);
 		session.register(() => ro.disconnect());
@@ -463,6 +466,7 @@ export class Monitor extends Component implements Surface {
 	private togglePlay(): void {
 		if (this.replayer.playing) this.replayer.pause();
 		else this.replayer.play();
+		this.updateReplay();
 	}
 
 	/** Full refresh, batched by the plugin to at most 4 Hz. Touches only what changed. */
@@ -523,7 +527,7 @@ export class Monitor extends Component implements Surface {
 	private renderLanes(active: LaneState[], now: number): void {
 		const els = this.els;
 		if (!els) return;
-		const { shown, extra } = splitOverflow(active, this.details ? DETAIL_ROWS : COMPACT_ROWS);
+		const { shown, extra } = this.order.pick(active, (l) => l.lane, this.details ? DETAIL_ROWS : COMPACT_ROWS);
 		els.empty.toggleClass('is-hidden', shown.length > 0);
 		els.lanes.toggleClass('is-hidden', shown.length === 0);
 		els.lanesMore.toggleClass('is-hidden', extra === 0);
@@ -535,8 +539,7 @@ export class Monitor extends Component implements Surface {
 				this.rows.delete(k);
 			}
 		}
-		this.order.forget(keep);
-		this.order.sort(shown, (l) => l.lane).forEach((lane, i) => {
+		shown.forEach((lane, i) => {
 			const row = this.rows.get(lane.lane) ?? this.createRow(lane.lane);
 			this.updateRow(row, lane);
 			this.setActivity(row, lane, now);
@@ -597,9 +600,9 @@ export class Monitor extends Component implements Surface {
 	}
 
 	private drawSpark(canvas: HTMLCanvasElement, lane: LaneState, now: number): void {
-		const w = canvas.clientWidth;
-		const h = canvas.clientHeight;
-		if (!w || !h) return;
+		// Fixed CSS size (.ap-spark): reading clientWidth here would force a layout per row.
+		const w = SPARK_W;
+		const h = SPARK_H;
 		const ctx = prepareCanvas(canvas, w, h, this.plugin.animator.caps.dpr);
 		if (!ctx) return;
 		const vals = this.plugin.lanes.spark(lane, now);

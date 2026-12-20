@@ -29,9 +29,8 @@ function prop(o: unknown, k: string): unknown {
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 function asElement(v: unknown): HTMLElement | null {
-	return v !== null && typeof v === 'object' && typeof prop(v, 'getBoundingClientRect') === 'function' && num(prop(v, 'clientWidth'))
-		? (v as HTMLElement)
-		: null;
+	// No size reads here: this runs on the frame path, and clientWidth would force a layout.
+	return v !== null && typeof v === 'object' && typeof prop(v, 'getBoundingClientRect') === 'function' ? (v as HTMLElement) : null;
 }
 
 /** id → item map, rebuilt only when the node array changes identity or length. */

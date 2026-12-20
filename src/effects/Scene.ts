@@ -55,6 +55,10 @@ export class Scene {
 	readonly heat = new Map<string, HeatCell>();
 	readonly sets = new Map<string, SetPoint[]>();
 	private seq = 0;
+	// Plain-array snapshots of heat/sets for the frame loop (no Map iterators per frame); rebuilt after a change.
+	private heatArr: HeatCell[] = [];
+	private setArr: SetPoint[][] = [];
+	private arrDirty = false;
 	/** Slots in use, set by the quality tier (<= MAX_PARTICLES). */
 	private cap = MAX_PARTICLES;
 
@@ -99,6 +103,7 @@ export class Scene {
 		set.push({ path: ev.path, t: now, color: ev.color });
 		while (set.length > SET_SIZE) set.shift();
 		this.sets.set(ev.lane, set);
+		this.arrDirty = true;
 	}
 
 	/** Limit live effects (quality tier); slots past the cap are switched off. */
@@ -134,23 +139,46 @@ export class Scene {
 			}
 		}
 		for (const fx of this.pool) if (fx.lane === victim) fx.active = false;
-		this.sets.delete(victim);
+		if (this.sets.delete(victim)) this.arrDirty = true;
+	}
+
+	heatCells(): readonly HeatCell[] {
+		this.sync();
+		return this.heatArr;
+	}
+
+	setLists(): readonly SetPoint[][] {
+		this.sync();
+		return this.setArr;
+	}
+
+	private sync(): void {
+		if (!this.arrDirty) return;
+		this.arrDirty = false;
+		this.heatArr = Array.from(this.heat.values());
+		this.setArr = Array.from(this.sets.values());
 	}
 
 	/** True while anything visible remains for the current style. */
 	alive(now: number): boolean {
 		for (const fx of this.pool) if (fx.active && now - fx.t0 <= fx.dur) return true;
 		if (this.opts.name === 'heat') {
-			for (const c of this.heat.values()) if (this.heatAt(c, now) > 0.05) return true;
+			const cells = this.heatCells();
+			for (let i = 0; i < cells.length; i++) if (this.heatAt(cells[i] as HeatCell, now) > 0.05) return true;
 		}
 		if (this.opts.name === 'constellation') {
-			for (const s of this.sets.values()) for (const p of s) if (now - p.t < this.setFadeMs) return true;
+			const lists = this.setLists();
+			for (let i = 0; i < lists.length; i++) {
+				const s = lists[i] as SetPoint[];
+				for (let j = 0; j < s.length; j++) if (now - (s[j] as SetPoint).t < this.setFadeMs) return true;
+			}
 		}
 		return false;
 	}
 
 	/** Drop expired state so maps do not grow. */
 	sweep(now: number): void {
+		this.arrDirty = true;
 		for (const fx of this.pool) if (fx.active && now - fx.t0 > fx.dur) fx.active = false;
 		for (const [p, c] of this.heat) if (this.heatAt(c, now) <= 0.05) this.heat.delete(p);
 		for (const [l, s] of this.sets) {
@@ -164,5 +192,6 @@ export class Scene {
 		for (const fx of this.pool) fx.active = false;
 		this.heat.clear();
 		this.sets.clear();
+		this.arrDirty = true;
 	}
 }

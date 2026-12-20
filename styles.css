@@ -184,9 +184,11 @@
 		transform var(--ap-fast) var(--ap-ease);
 }
 
-/* Full captions get a fixed slot each, so changing text never makes the strip jump. */
+/* Full captions get a fixed slot each, so changing text never makes the strip jump.
+   A numeric max-width on every chip lets a leaving chip collapse smoothly (none → 0 cannot animate). */
 .ap-caption:not(.is-compact) .ap-chip:not(.ap-chip-more) {
 	flex: 0 1 15em;
+	max-width: 15em;
 }
 
 .ap-caption.is-compact .ap-chip:not(.ap-chip-more) {
@@ -204,14 +206,31 @@
 	font-weight: var(--font-semibold);
 }
 
+/* Idle: dim the colour, keep the text readable (muted, not faded). */
 .ap-chip.ap-idle {
-	opacity: 0.55;
+	color: var(--text-muted);
+	background: color-mix(in srgb, var(--ap-color, var(--text-faint)) 6%, transparent);
 }
 
-.ap-chip.is-leaving {
+.ap-chip.ap-idle > .ap-dot {
+	opacity: 0.45;
+}
+
+/* Leaving: fade while the slot closes, so the row never holds more than three chips or jumps. */
+.ap-caption .ap-caption-chips .ap-chip.is-leaving {
+	max-width: 0;
+	padding-inline: 0;
+	margin-inline-end: calc(-1 * var(--size-4-1));
+	overflow: hidden;
 	opacity: 0;
 	transform: translateY(4px);
-	transition-duration: var(--ap-fast);
+	pointer-events: none;
+	transition:
+		opacity var(--ap-fast) ease,
+		transform var(--ap-fast) var(--ap-ease),
+		max-width var(--ap-fast) var(--ap-ease),
+		padding var(--ap-fast) var(--ap-ease),
+		margin var(--ap-fast) var(--ap-ease);
 }
 
 .ap-chip-more {
@@ -384,8 +403,13 @@
 	justify-self: center;
 }
 
-.ap-lane.ap-idle {
-	opacity: 0.55;
+.ap-lane.ap-idle > .ap-dot,
+.ap-lane.ap-idle .ap-activity {
+	opacity: 0.45;
+}
+
+.ap-lane.ap-idle .ap-lane-name {
+	color: var(--text-muted);
 }
 
 .ap-lane-head {
@@ -745,9 +769,16 @@
 
 /* narrow monitor: keep the essentials, never crowd */
 
+/* Footer with replay controls needs about 340 px in long locales (tr, ru, de). */
+@container (max-width: 340px) {
+	.ap-when,
+	.ap-monitor.has-details .ap-details-label {
+		display: none;
+	}
+}
+
 @container (max-width: 300px) {
 	.ap-mon-title,
-	.ap-when,
 	.ap-details-label,
 	.ap-monitor.has-details .ap-spark {
 		display: none;
@@ -878,8 +909,16 @@
 /* ---------- motion preferences ----------
    .ap-reduce-motion is set from JS when the system asks for reduced motion or the setting is on. */
 
+/* Entrances become plain fades; looping motion stops. */
 .ap-reduce-motion,
-.ap-reduce-motion * {
+.ap-reduce-motion .ap-chip,
+.ap-reduce-motion .ap-lane,
+.ap-reduce-motion .ap-details {
+	animation-name: ap-fade !important;
+}
+
+.ap-reduce-motion .ap-live-dot,
+.ap-reduce-motion .ap-activity > span {
 	animation: none !important;
 }
 

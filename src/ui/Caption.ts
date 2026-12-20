@@ -3,7 +3,7 @@ import { laneLabelShort, opParts } from '../agents';
 import { t } from '../i18n';
 import { IDLE_MS, type LaneState } from '../lanes';
 import type AgentPulsePlugin from '../main';
-import { splitOverflow, StableOrder } from './limits';
+import { StableOrder } from './limits';
 
 export const CAPTION_HIDE_MS = 20_000;
 /** Visible chips; the rest collapse into one "+N" chip. */
@@ -65,11 +65,9 @@ export class CaptionStrip {
 		this.setButton(this.pinBtn, s.captionPinned ? 'pin-off' : 'pin', t(s.captionPinned ? 'captionUnpin' : 'captionPin'));
 		this.pinBtn.toggleClass('is-active', s.captionPinned);
 
-		const { shown, extra } = splitOverflow(lanes, MAX_CHIPS);
+		const { shown, extra } = this.order.pick(lanes, (l) => l.lane, MAX_CHIPS);
 		const keep = new Set(shown.map((l) => l.lane));
 		for (const [k, c] of this.chips) if (!keep.has(k)) this.leave(k, c);
-		this.order.forget(keep);
-		this.order.sort(shown, (l) => l.lane);
 		let anchor: Element = this.moreEl;
 		for (let i = shown.length - 1; i >= 0; i--) {
 			const lane = shown[i];
@@ -93,11 +91,7 @@ export class CaptionStrip {
 	/** Fade a chip out, then drop it. */
 	private leave(lane: string, chip: Chip): void {
 		if (chip.leaving) return;
-		if (this.plugin.motionReduced) {
-			chip.el.remove();
-			this.chips.delete(lane);
-			return;
-		}
+		// Reduced motion keeps the opacity fade; CSS drops the slide.
 		chip.el.addClass('is-leaving');
 		chip.leaving = window.setTimeout(() => {
 			chip.el.remove();

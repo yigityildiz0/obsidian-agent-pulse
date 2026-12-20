@@ -70,4 +70,15 @@ describe('stable order', () => {
 		o.forget(new Set(['a', 'c']));
 		expect(o.sort(['b', 'c', 'a'], id)).toEqual(['a', 'c', 'b']);
 	});
+
+	it('picks the visible set after the stable sort, so the cut-off never flickers', () => {
+		const o = new StableOrder();
+		const id = (s: string) => s;
+		// Recency order (newest first) changes every refresh; four lanes, three slots.
+		expect(o.pick(['a', 'b', 'c', 'd'], id, 3)).toEqual({ shown: ['a', 'b', 'c'], extra: 1 });
+		expect(o.pick(['d', 'a', 'b', 'c'], id, 3)).toEqual({ shown: ['a', 'b', 'c'], extra: 1 });
+		expect(o.pick(['c', 'd', 'b', 'a'], id, 3)).toEqual({ shown: ['a', 'b', 'c'], extra: 1 });
+		// A visible lane goes idle (leaves the list): the overflowed one takes the free slot.
+		expect(o.pick(['d', 'c', 'a'], id, 3)).toEqual({ shown: ['a', 'c', 'd'], extra: 0 });
+	});
 });

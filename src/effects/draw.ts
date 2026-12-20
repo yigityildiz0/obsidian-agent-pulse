@@ -5,7 +5,7 @@
  */
 import { withAlpha } from '../colors';
 import { capsFor, type QualityCaps } from './quality';
-import type { Fx, Scene } from './Scene';
+import type { Fx, HeatCell, Scene, SetPoint } from './Scene';
 
 export interface Pt {
 	x: number;
@@ -175,7 +175,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, project: 
 	ctx.lineJoin = 'round';
 
 	if (name === 'heat') {
-		for (const cell of scene.heat.values()) {
+		const cells = scene.heatCells();
+		for (let i = 0; i < cells.length; i++) {
+			const cell = cells[i] as HeatCell;
 			const v = scene.heatAt(cell, now);
 			if (v > 0.05 && project(cell.path, B)) glow(ctx, B, cell.color, (9 + 7 * v) * u * k, Math.min(0.85, 0.22 * v * k));
 		}
@@ -183,7 +185,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, project: 
 
 	if (name === 'constellation') {
 		const fade = scene.setFadeMs;
-		for (const set of scene.sets.values()) {
+		const lists = scene.setLists();
+		for (let j = 0; j < lists.length; j++) {
+			const set = lists[j] as SetPoint[];
 			let prev = false;
 			let prevA = 0;
 			for (let i = 0; i < set.length; i++) {

@@ -24,6 +24,15 @@ export class StableOrder {
 	forget(keep: Set<string>): void {
 		for (const k of this.slots.keys()) if (!keep.has(k)) this.slots.delete(k);
 	}
+
+	/**
+	 * Stable order first, then the overflow cut: an item keeps its visible slot until it leaves
+	 * `items`, so a recency-sorted input never swaps the item at the cut-off with the "+N" chip.
+	 */
+	pick<T>(items: readonly T[], key: (item: T) => string, max: number): { shown: T[]; extra: number } {
+		this.forget(new Set(items.map(key)));
+		return splitOverflow(this.sort([...items], key), max);
+	}
 }
 
 export interface Timers {
