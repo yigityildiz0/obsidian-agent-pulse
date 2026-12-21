@@ -46,7 +46,7 @@ describe('quality tiers', () => {
 		let r = run(g, 16, 2000, 0);
 		r = run(g, 40, 800, r.t);
 		r = run(g, 16, 2000, r.t);
-		r = run(g, 40, 800, r.t);
+		run(g, 40, 800, r.t);
 		expect(g.tier).toBe('high');
 	});
 
@@ -67,7 +67,7 @@ describe('quality tiers', () => {
 		expect(g.tier).toBe('low');
 		r = run(g, 8, UP_MS * 2 + 500, r.t);
 		expect(g.tier).toBe('low');
-		r = run(g, 8, UP_MS * 2, r.t);
+		run(g, 8, UP_MS * 2, r.t);
 		expect(g.tier).toBe('high');
 	});
 
