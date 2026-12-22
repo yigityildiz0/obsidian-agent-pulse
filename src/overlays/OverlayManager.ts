@@ -1,6 +1,6 @@
 import type { View, WorkspaceLeaf } from 'obsidian';
 import { prepareCanvas, type Surface } from '../effects/Animator';
-import { drawScene } from '../effects/draw';
+import { drawScene, type Pt } from '../effects/draw';
 import type AgentPulsePlugin from '../main';
 import { CaptionStrip } from '../ui/Caption';
 import { ADAPTERS, CAPTION_TYPES, type Adapter, type ViewProjector } from './adapters';
@@ -37,6 +37,9 @@ class Attachment implements Surface {
 	private visible = true;
 	private observers: { disconnect(): void }[] = [];
 	private unlisten: (() => void) | null = null;
+	/** Where the anchor note was drawn last, to notice panning and zooming. */
+	private readonly anchor: Pt = { x: NaN, y: NaN };
+	private readonly probe: Pt = { x: 0, y: 0 };
 
 	constructor(
 		private readonly plugin: AgentPulsePlugin,
@@ -116,7 +119,7 @@ class Attachment implements Surface {
 		this.dirty = false;
 	}
 
-	draw(now: number): boolean {
+	draw(now: number): boolean | 'slow' {
 		const canvas = this.canvas;
 		const proj = this.proj;
 		if (!canvas || !proj || !this.adapter || this.limited) return false;
@@ -151,7 +154,14 @@ class Attachment implements Surface {
 		if (!ctx) return false;
 		drawScene(ctx, scene, proj.project, now, { unit: 1, caps: this.plugin.animator.caps });
 		this.dirty = true;
-		return true;
+		if (scene.moving(now)) return true;
+		// Only fading paths are left: a few frames per second, unless the view itself is moving.
+		const path = scene.anchor();
+		if (!path || !proj.project(path, this.probe)) return 'slow';
+		const still = Math.abs(this.probe.x - this.anchor.x) < 0.3 && Math.abs(this.probe.y - this.anchor.y) < 0.3;
+		this.anchor.x = this.probe.x;
+		this.anchor.y = this.probe.y;
+		return still ? 'slow' : true;
 	}
 
 	private markLimited(canvas: HTMLCanvasElement): void {

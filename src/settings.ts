@@ -13,6 +13,9 @@ export interface MonitorGeom {
 	h: number;
 }
 
+export type Density = 'comfortable' | 'compact';
+export const DENSITIES: readonly Density[] = ['comfortable', 'compact'];
+
 export interface PulseSettings {
 	language: LangPref;
 	enabled: boolean;
@@ -31,6 +34,10 @@ export interface PulseSettings {
 	colorBlind: boolean;
 	colorOverrides: Record<string, string>;
 	blurNames: boolean;
+	/** Fading line behind each agent (comet and synapse styles). */
+	trail: boolean;
+	density: Density;
+	statusBar: boolean;
 	exclude: string[];
 	monitor: MonitorGeom;
 }
@@ -51,6 +58,9 @@ export const DEFAULTS: PulseSettings = {
 	colorBlind: false,
 	colorOverrides: {},
 	blurNames: false,
+	trail: true,
+	density: 'comfortable',
+	statusBar: true,
 	exclude: [],
 	monitor: { open: false, collapsed: false, details: false, x: -1, y: -1, w: 380, h: 480 },
 };
@@ -79,6 +89,9 @@ export function mergeSettings(raw: unknown): PulseSettings {
 		colorBlind: bool(o.colorBlind, DEFAULTS.colorBlind),
 		colorOverrides: {},
 		blurNames: bool(o.blurNames, DEFAULTS.blurNames),
+		trail: bool(o.trail, DEFAULTS.trail),
+		density: DENSITIES.includes(o.density as Density) ? (o.density as Density) : DEFAULTS.density,
+		statusBar: bool(o.statusBar, DEFAULTS.statusBar),
 		exclude: Array.isArray(o.exclude) ? o.exclude.filter((g): g is string => typeof g === 'string' && !!g.trim()) : [],
 		monitor: {
 			open: bool(m.open, DEFAULTS.monitor.open),

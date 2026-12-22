@@ -2,12 +2,16 @@
 import { capsFor, QualityGovernor, type Hardware, type QualityCaps, type QualityPref } from './quality';
 
 export interface Surface {
-	/** Draw one frame; return true while more frames are needed. */
-	draw(now: number): boolean;
+	/** Draw one frame; true = more frames needed, 'slow' = only a slow fade is left (a few frames per second do). */
+	draw(now: number): boolean | 'slow';
 }
 
 /** Frame gaps longer than this are pauses (idle, hidden window), not slow frames. */
 const GAP_MS = 250;
+/** Frame gap while only slow fades are visible. */
+const SLOW_FRAME_MS = 66;
+/** On 200 Hz and faster screens every other frame is enough. */
+const MIN_FRAME_MS = 5.2;
 
 export class Animator {
 	readonly quality: QualityGovernor;
@@ -17,6 +21,9 @@ export class Animator {
 	private list: Surface[] = [];
 	private raf = 0;
 	private lastTs = 0;
+	private slowTimer = 0;
+	private dead = false;
+	private dpr = 0;
 
 	constructor(
 		pref: QualityPref = 'auto',
@@ -24,7 +31,8 @@ export class Animator {
 		private readonly onTier: () => void = () => {},
 	) {
 		this.quality = new QualityGovernor(pref, hw);
-		this.caps = capsFor(this.quality.tier, window.devicePixelRatio);
+		this.dpr = window.devicePixelRatio;
+		this.caps = capsFor(this.quality.tier, this.dpr);
 	}
 
 	setQuality(pref: QualityPref): void {
@@ -42,17 +50,25 @@ export class Animator {
 	}
 
 	kick(): void {
+		if (this.dead) return;
+		if (this.slowTimer) window.clearTimeout(this.slowTimer);
+		this.slowTimer = 0;
 		if (!this.raf) this.raf = window.requestAnimationFrame(this.frame);
 	}
 
 	private retier(): void {
-		this.caps = capsFor(this.quality.tier, window.devicePixelRatio);
+		this.dpr = window.devicePixelRatio;
+		this.caps = capsFor(this.quality.tier, this.dpr);
 		this.onTier();
 	}
 
 	private frame = (ts: number): void => {
 		this.raf = 0;
 		const dt = this.lastTs ? ts - this.lastTs : 0;
+		if (dt > 0 && dt < MIN_FRAME_MS) {
+			this.raf = window.requestAnimationFrame(this.frame);
+			return;
+		}
 		this.lastTs = ts;
 		if (dt > GAP_MS) this.quality.reset();
 		else if (dt > 0 && this.quality.sample(dt, ts)) this.retier();
@@ -60,13 +76,18 @@ export class Animator {
 			this.stop();
 			return;
 		}
+		// Moved to a screen with another pixel ratio, or zoomed.
+		if (window.devicePixelRatio !== this.dpr) this.retier();
 		const now = Date.now();
 		let more = false;
+		let slow = false;
 		const list = this.list;
 		for (let i = 0; i < list.length; i++) {
 			const s = list[i] as Surface;
 			try {
-				if (s.draw(now)) more = true;
+				const r = s.draw(now);
+				if (r === 'slow') slow = true;
+				else if (r) more = true;
 			} catch (err) {
 				console.error('Agent Pulse: surface draw failed', err);
 				this.surfaces.delete(s);
@@ -74,7 +95,15 @@ export class Animator {
 			}
 		}
 		if (more) this.raf = window.requestAnimationFrame(this.frame);
-		else this.stop();
+		else {
+			this.stop();
+			if (slow) {
+				this.slowTimer = window.setTimeout(() => {
+					this.slowTimer = 0;
+					this.kick();
+				}, SLOW_FRAME_MS);
+			}
+		}
 	};
 
 	private stop(): void {
@@ -83,6 +112,8 @@ export class Animator {
 	}
 
 	destroy(): void {
+		this.dead = true;
+		if (this.slowTimer) window.clearTimeout(this.slowTimer);
 		if (this.raf) window.cancelAnimationFrame(this.raf);
 		this.raf = 0;
 		this.surfaces.clear();

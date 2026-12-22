@@ -60,11 +60,29 @@ export function throttle(fn: () => void, ms: number, timers: Timers): Throttled 
 	};
 	const call = (() => {
 		if (id) return;
-		id = timers.set(run, Math.max(0, last + ms - timers.now()));
+		// Clamped both ways: after the clock is set back, the wait must not grow to hours.
+		id = timers.set(run, Math.max(0, Math.min(ms, last + ms - timers.now())));
 	}) as Throttled;
 	call.cancel = () => {
 		if (id) timers.clear(id);
 		id = 0;
 	};
 	return call;
+}
+
+type Box = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
+/** Below this free width the strip keeps the full width: the panel is then on top, as the user opened it. */
+const MIN_FREE = 220;
+
+/** How far panels at the strip's height reach in from the left and right edge of the view. */
+export function sideInsets(view: Box, strip: Box, panels: Box[]): { left: number; right: number } {
+	const mid = (view.left + view.right) / 2;
+	let left = 0;
+	let right = 0;
+	for (const p of panels) {
+		if (p.right <= p.left || p.bottom <= strip.top || p.top >= strip.bottom) continue;
+		if ((p.left + p.right) / 2 < mid) left = Math.max(left, p.right - view.left);
+		else right = Math.max(right, view.right - p.left);
+	}
+	return view.right - view.left - left - right < MIN_FREE ? { left: 0, right: 0 } : { left, right };
 }

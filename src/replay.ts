@@ -64,7 +64,7 @@ export class Replayer {
 		this.timer = 0;
 		if (!this.playing) return;
 		const now = Date.now();
-		this.cursor += (now - this.last) * this.speed;
+		this.cursor += Math.max(0, now - this.last) * this.speed;
 		this.last = now;
 		const next = this.events[this.idx];
 		if (next && next.ts - this.cursor > MAX_GAP_MS) this.cursor = next.ts - 300;

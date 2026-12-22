@@ -2,7 +2,7 @@ import { FileSystemAdapter, Notice, Plugin, TAbstractFile, TFile } from 'obsidia
 import { existsSync, promises as fsp } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
-import { laneLabel } from './agents';
+import { displayName, laneLabel, noteName } from './agents';
 import { PulseBus, type PulseEvent } from './bus';
 import { colorFor as computeColor, parseCssColor, toHex } from './colors';
 import { Demo } from './demo';
@@ -10,23 +10,26 @@ import { Animator } from './effects/Animator';
 import type { QualityPref } from './effects/quality';
 import { Scene, type StyleName, type StyleOpts } from './effects/Scene';
 import { LANGS, resolveLang, setLang, t } from './i18n';
-import { LaneTracker } from './lanes';
+import { LaneTracker, type LaneState } from './lanes';
 import { OverlayManager } from './overlays/OverlayManager';
 import { globToRegExp, isExcluded, parseLine, type Op, type ProtocolEvent } from './protocol';
 import { FileTail } from './sources/FileTail';
+import { SourceLoop } from './sources/SourceLoop';
+import { SessionStats } from './stats';
 import { DEFAULTS, mergeSettings, type PulseSettings } from './settings';
-import { throttle, type Throttled } from './ui/limits';
+import { throttle, type Throttled, type Timers } from './ui/limits';
 import { Monitor } from './ui/Monitor';
 import { PulseSettingTab, openHookModal } from './ui/SettingsTab';
 
 const DIR = '.agent-pulse';
-const POLL_MS = 300;
 const HISTORY_BYTES = 256 * 1024;
 /** Vault events wait this long so a slower agent report for the same file can suppress them. */
 const VAULT_DELAY_MS = 700;
 const VAULT_EXTS = new Set(['md', 'canvas', 'base']);
 /** Monitor, captions and status bar refresh at most this often (4 Hz). */
 const UI_MS = 250;
+
+const TIMERS: Timers = { set: (cb, ms) => window.setTimeout(cb, ms), clear: (id) => window.clearTimeout(id), now: () => Date.now() };
 
 export interface AgentPulseApi {
 	version: 1;
@@ -49,8 +52,11 @@ export default class AgentPulsePlugin extends Plugin {
 	api!: AgentPulseApi;
 
 	private vaultBase: string | null = null;
-	private tails: FileTail[] = [];
-	private pollTimer = 0;
+	/** Only this agent is shown; null = everyone. Not stored. */
+	focus: string | null = null;
+	private liveStats = new SessionStats();
+	private demoStats = new SessionStats();
+	private source: SourceLoop | null = null;
 	private ui: Throttled | null = null;
 	private vaultTimers = new Set<number>();
 	private claims = new Map<string, number>();
@@ -93,7 +99,7 @@ export default class AgentPulsePlugin extends Plugin {
 				this.updateStatus();
 			},
 			UI_MS,
-			{ set: (cb, ms) => window.setTimeout(cb, ms), clear: (id) => window.clearTimeout(id), now: () => Date.now() },
+			TIMERS,
 		);
 		this.bus = new PulseBus({
 			colorFor: (a, s) => this.colorFor(a, s),
@@ -108,7 +114,7 @@ export default class AgentPulsePlugin extends Plugin {
 			new Notice(t('noticeDemoStop'));
 			this.scheduleUi();
 		});
-		this.register(() => this.demo.stop());
+		this.register(() => this.demo.stop(true));
 
 		this.api = {
 			version: 1,
@@ -132,6 +138,7 @@ export default class AgentPulsePlugin extends Plugin {
 		this.addCommand({ id: 'toggle-pause', name: t('cmdPause'), callback: () => this.togglePause() });
 		this.addCommand({ id: 'toggle-demo', name: t('cmdDemo'), callback: () => this.toggleDemo() });
 		this.addCommand({ id: 'copy-hook-snippet', name: t('cmdSnippet'), callback: () => openHookModal(this.app) });
+		this.addCommand({ id: 'copy-session-summary', name: t('copySummary'), callback: () => void this.copySummary() });
 		this.addSettingTab(new PulseSettingTab(this.app, this));
 
 		this.registerEvent(this.app.workspace.on('layout-change', () => this.overlays.refresh()));
@@ -163,6 +170,19 @@ export default class AgentPulsePlugin extends Plugin {
 		await this.saveData(this.settings);
 	}
 
+	/** Every setting back to its default; the monitor keeps its place and the excluded paths stay (privacy). */
+	async resetSettings(): Promise<void> {
+		const { exclude, monitor, legacyCortex } = this.settings;
+		this.settings = { ...mergeSettings({}), exclude, monitor };
+		if (legacyCortex !== undefined) this.settings.legacyCortex = legacyCortex;
+		await this.saveSettings();
+		this.animator.setQuality(this.settings.quality);
+		this.applyStyle();
+		this.applyLanguage();
+		this.recolor();
+		this.restartSources();
+	}
+
 	// --- events ---
 
 	/** Single entry point for every source: privacy filter, then the bus. */
@@ -175,7 +195,8 @@ export default class AgentPulsePlugin extends Plugin {
 	private onPulse(ev: PulseEvent): void {
 		const now = Date.now();
 		if (!ev.replay) this.lanes.update(ev, now);
-		if (ev.path) {
+		if (!ev.replay) (ev.session === 'demo' ? this.demoStats : this.liveStats).add(ev);
+		if (ev.path && (this.focus === null || ev.agent === this.focus)) {
 			this.scene.add(ev, now);
 			this.animator.kick();
 		}
@@ -212,32 +233,42 @@ export default class AgentPulsePlugin extends Plugin {
 		this.stopSources();
 		const base = this.vaultBase;
 		if (!this.settings.enabled || !base) return;
+		// After a restart (settings changed) the log tail is read again: skip what is already in the buffer.
+		const known = this.bus.ring.last()?.ts ?? -Infinity;
 		const onLine = (line: string, history: boolean) => {
 			const e = parseLine(line, Date.now());
-			if (e) this.handleEvent(e, { history });
+			if (e && !(history && e.ts <= known)) this.handleEvent(e, { history });
 		};
+		const tails: FileTail[] = [];
+		const dirs = [join(base, DIR)];
 		const primary = this.eventsPath();
 		const rotated = this.eventsPath('events.1.jsonl');
 		if (primary && rotated) {
-			this.tails.push(new FileTail(primary, { rotatedPath: rotated, historyBytes: HISTORY_BYTES, onShrink: 'start', onLine }));
+			tails.push(new FileTail(primary, { rotatedPath: rotated, historyBytes: HISTORY_BYTES, onShrink: 'start', onLine }));
 		}
 		if (this.settings.legacyCortex) {
 			// Cortex trims its log in place, so a shrink means "skip what is there".
-			this.tails.push(new FileTail(join(base, '.cortex', 'activity.jsonl'), { onShrink: 'end', onLine }));
+			dirs.push(join(base, '.cortex'));
+			tails.push(new FileTail(join(base, '.cortex', 'activity.jsonl'), { onShrink: 'end', onLine }));
 		}
-		const poll = () => {
-			for (const tail of this.tails) {
-				tail.poll().catch((err) => console.error('Agent Pulse: could not read event log', err));
-			}
-		};
-		poll();
-		this.pollTimer = window.setInterval(poll, POLL_MS);
+		this.source = new SourceLoop(tails, dirs, TIMERS, (name) => {
+			if (name === 'paused') this.syncPause();
+		});
+		this.source.start();
+	}
+
+	/** The pause flag was added or removed by another tool. */
+	private syncPause(): void {
+		const paused = this.pauseFlagExists();
+		if (paused === this.bus.paused) return;
+		this.bus.paused = paused;
+		this.updateStatus();
+		this.scheduleUi();
 	}
 
 	private stopSources(): void {
-		window.clearInterval(this.pollTimer);
-		this.pollTimer = 0;
-		this.tails = [];
+		this.source?.stop();
+		this.source = null;
 	}
 
 	// --- colours, style, privacy ---
@@ -255,7 +286,13 @@ export default class AgentPulsePlugin extends Plugin {
 	/** Theme, palette or override changed. */
 	recolor(): void {
 		this.background = this.readBackground();
+		const before = new Map([...this.colorCache].map(([k, c]) => [c, k.split('\u0000')] as const));
 		this.colorCache.clear();
+		this.bus.recolor();
+		this.scene.recolor((c) => {
+			const k = before.get(c);
+			return k ? this.colorFor(k[0] ?? '', k[1] || undefined) : c;
+		});
 		this.lanes.recolor((a, s) => this.colorFor(a, s));
 		this.monitor.onThemeChange();
 		this.scheduleUi();
@@ -272,7 +309,7 @@ export default class AgentPulsePlugin extends Plugin {
 
 	styleOpts(): StyleOpts {
 		const s = this.settings;
-		return { name: s.style, durationMs: s.durationMs, intensity: s.intensity, maxLanes: s.maxLanes, reducedMotion: this.motionReduced };
+		return { name: s.style, durationMs: s.durationMs, intensity: s.intensity, maxLanes: s.maxLanes, reducedMotion: this.motionReduced, trail: s.trail };
 	}
 
 	/** System preference or the plugin setting. */
@@ -358,6 +395,8 @@ export default class AgentPulsePlugin extends Plugin {
 	}
 
 	private tick(): void {
+		// Nothing happened for a while: nothing to age, fade or count.
+		if (!this.lanes.lanes.size && !this.demoShown) return;
 		const now = Date.now();
 		this.lanes.prune(now);
 		this.scene.sweep(now);
@@ -370,10 +409,12 @@ export default class AgentPulsePlugin extends Plugin {
 
 	updateStatus(): void {
 		if (!this.statusEl) return;
+		this.statusEl.toggleClass('ap-status-off', !this.settings.statusBar);
 		const n = this.lanes.active(Date.now()).length;
 		const text = t('statusBar', { n });
 		if (this.statusEl.getText() !== text) this.statusEl.setText(text);
-		this.statusEl.setAttr('aria-label', t('statusBarTip', { n }));
+		const tip = t('statusBarTip', { n });
+		if (this.statusEl.getAttr('aria-label') !== tip) this.statusEl.setAttr('aria-label', tip);
 		this.statusEl.toggleClass('is-active', n > 0);
 		this.statusEl.toggleClass('is-paused', this.bus.paused);
 	}
@@ -381,6 +422,47 @@ export default class AgentPulsePlugin extends Plugin {
 	openNote(path: string): void {
 		const f = this.app.vault.getFileByPath(path);
 		if (f) void this.app.workspace.getLeaf(false).openFile(f);
+		else new Notice(t('noteMissing'));
+	}
+
+	/** Counts for the monitor: the demo keeps its own, so it never mixes with real work. */
+	get stats(): SessionStats {
+		return this.demoShown ? this.demoStats : this.liveStats;
+	}
+
+	/** Lanes that pass the agent filter, newest first. */
+	visibleLanes(now: number, windowMs?: number): LaneState[] {
+		const all = this.lanes.active(now, windowMs);
+		return this.focus === null ? all : all.filter((l) => l.agent === this.focus);
+	}
+
+	/** Show one agent everywhere (monitor, captions, graph), or everyone with null. */
+	setFocus(agent: string | null): void {
+		if (this.focus === agent) return;
+		this.focus = agent;
+		this.scene.clear();
+		this.animator.kick();
+		this.scheduleUi();
+	}
+
+	/** Session summary as Markdown with links, ready to paste into a daily note. */
+	async copySummary(): Promise<void> {
+		const agents = this.focus === null ? this.stats.names : [this.focus];
+		const out = [`## ${t('session')} (${new Date().toLocaleDateString()})`];
+		for (const a of agents) {
+			const s = this.stats.summary(a, 10);
+			out.push('', `**${displayName(a)}**: ${t('sumRead')} ${s.read}, ${t('sumWritten')} ${s.written}, ${t('sumSearches')} ${s.searches}`);
+			for (const n of s.top) {
+				const link = n.path.endsWith('.md') ? n.path.slice(0, -3) : n.path;
+				out.push(`- [[${link}|${noteName(n.path)}]] (${t('readsTip', { n: n.reads })}, ${t('writesTip', { n: n.writes })})`);
+			}
+		}
+		try {
+			await navigator.clipboard.writeText(`${out.join('\n')}\n`);
+			new Notice(t('noticeCopied'));
+		} catch {
+			new Notice(t('noticeCopyFailed'));
+		}
 	}
 
 	openSettings(): void {
@@ -398,6 +480,7 @@ export default class AgentPulsePlugin extends Plugin {
 	}
 
 	startDemo(): void {
+		this.demoStats.clear();
 		if (this.demo.start()) {
 			this.demoShown = true;
 			new Notice(t('noticeDemoStart'));
@@ -409,6 +492,7 @@ export default class AgentPulsePlugin extends Plugin {
 	closeDemo(): void {
 		this.demoShown = false;
 		this.demo.stop();
+		this.focus = null;
 		this.bus.clear();
 		this.lanes.clear();
 		this.scene.clear();
@@ -505,6 +589,7 @@ export default class AgentPulsePlugin extends Plugin {
 			this.bus.clear();
 			this.lanes.clear();
 			this.scene.clear();
+			this.liveStats.clear();
 			this.scheduleUi();
 			new Notice(t('noticeLogCleared'));
 		} catch (err) {

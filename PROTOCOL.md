@@ -27,7 +27,7 @@ One JSON object per line (JSON Lines, UTF-8, `\n`). Writers append; readers tail
 |---|---|---|---|
 | `v` | number | yes (v1) | Protocol version. Missing → legacy line. |
 | `ts` | number | yes | Unix epoch milliseconds. Missing → reader uses arrival time. |
-| `agent` | string | yes | Harness id, lowercase: `claude`, `codex`, `gemini`, `antigravity`, `qwen`, `kimi`, `cursor`, `copilot`, `opencode`, `crush`, `droid`, `cline`, `roo`, `human`, or any other `[a-z0-9_-]{1,32}`. Missing → `unknown`. |
+| `agent` | string | yes | Harness id, lowercase: `claude`, `codex`, `gemini`, `antigravity`, `qwen`, `kimi`, `cursor`, `copilot`, `opencode`, `crush`, `droid`, `cline`, `roo`, `chatgpt`, `ollama`, `lmstudio`, `llamacpp`, `human`, or any other `[a-z0-9_-]{1,32}`. Missing → `unknown`. |
 | `session` | string | no | Short, non-reversible session id (writers hash the raw id; max 12 chars). |
 | `sub` | string | no | Subagent id (hashed, max 12 chars). Absent = main agent. |
 | `subType` | string | no | Subagent type/name as reported by the harness (e.g. `Explore`), max 40 chars. |

@@ -356,3 +356,13 @@ export const AgentPulse = async ({ directory }) => ({
 ```
 
 opencode has no external-command hook, so a small plugin forwards each tool call to the CLI on stdin. The CLI skips anything that is not a note inside a registered vault.
+
+## Local models and your own scripts
+
+A model running on your computer has no hook of its own. The tool that lets it open notes can report for it, one call per note:
+
+```bash
+agent-pulse emit --agent ollama --op read --path "Projects/Atlas.md" --vault "/path/to/vault"
+```
+
+`ollama`, `lmstudio`, `llamacpp` and `local` (also with a suffix, such as `ollama-qwen`) get the square head and block trail of local models; `chatgpt` gets the OpenAI one. Any other name works and gets a color of its own.

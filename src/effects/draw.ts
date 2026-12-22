@@ -1,11 +1,12 @@
 /**
- * Canvas 2D renderers for the six effect styles. Coordinates are CSS pixels (caller sets the DPR transform).
+ * Canvas 2D renderers for the six effect styles, the provider trails and the operation marks. Coordinates are CSS pixels (caller sets the DPR transform).
  * Hot path rules: no allocations per frame (scratch points, constant dash arrays, cached glow sprites),
  * no shadowBlur or ctx.filter; alpha goes through globalAlpha so colour strings are reused as-is.
  */
 import { withAlpha } from '../colors';
 import { capsFor, type QualityCaps } from './quality';
-import type { Fx, HeatCell, Scene, SetPoint } from './Scene';
+import type { Family } from '../families';
+import { CUT_MS, FULL_PER_LANE, isCut, type Fx, type HeatCell, type Scene, type SetPoint } from './Scene';
 
 export interface Pt {
 	x: number;
@@ -94,13 +95,27 @@ const C: Pt = { x: 0, y: 0 };
 const H: Pt = { x: 0, y: 0 };
 const Q0: Pt = { x: 0, y: 0 };
 
-/** Control point for a jump between unlinked notes (a bowed arc); false for a straight link. */
-function control(a: Pt, b: Pt, fx: Fx, out: Pt): boolean {
-	if (fx.linked) return false;
-	const side = fx.seed % 2 ? 1 : -1;
-	out.x = (a.x + b.x) / 2 - (b.y - a.y) * 0.25 * side;
-	out.y = (a.y + b.y) / 2 + (b.x - a.x) * 0.25 * side;
+/**
+ * Control point of the way from a to b. Unlinked notes: a bowed arc. Linked notes: straight, unless another
+ * agent already takes that place (slot > 0), then a slight bow so the two never lie on top of each other.
+ */
+function control(a: Pt, b: Pt, linked: boolean, seed: number, slot: number, out: Pt): boolean {
+	if (linked && !slot) return false;
+	const bend = (linked ? 0.07 + 0.04 * slot : 0.25) * (seed % 2 ? 1 : -1);
+	out.x = (a.x + b.x) / 2 - (b.y - a.y) * bend;
+	out.y = (a.y + b.y) / 2 + (b.x - a.x) * bend;
 	return true;
+}
+
+/** Places around a note: the note itself, then six spots beside it, opposite ones first. */
+const SLOT_X = [0, 0, 0, 0.87, -0.87, 0.87, -0.87];
+const SLOT_Y = [0, -1, 1, -0.5, 0.5, 0.5, -0.5];
+const SLOT_R = 18;
+
+function shift(p: Pt, slot: number, u: number): void {
+	if (!slot) return;
+	p.x += (SLOT_X[slot] ?? 0) * SLOT_R * u;
+	p.y += (SLOT_Y[slot] ?? 0) * SLOT_R * u;
 }
 
 function at(a: Pt, b: Pt, c: Pt | null, t: number, out: Pt): Pt {
@@ -166,6 +181,246 @@ function taper(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, c: Pt | null, s0: nu
 	ctx.fill();
 }
 
+/** Two thin strands winding around the path (OpenAI family). */
+function helix(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, c: Pt | null, s0: number, s1: number, steps: number, amp: number, width: number, color: string, alpha: number): void {
+	if (alpha <= 0.01 || s1 - s0 <= 0.001) return;
+	const n = Math.min(MAX_STEPS, steps * 2);
+	const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+	const nx = -(b.y - a.y) / len;
+	const ny = (b.x - a.x) / len;
+	ctx.globalAlpha = alpha > 1 ? 1 : alpha;
+	ctx.strokeStyle = color;
+	ctx.lineWidth = width;
+	ctx.beginPath();
+	for (let side = -1; side <= 1; side += 2) {
+		for (let i = 0; i <= n; i++) {
+			const s = s0 + ((s1 - s0) * i) / n;
+			at(a, b, c, s, Q0);
+			const w = side * amp * (0.35 + (0.65 * i) / n) * Math.sin((s * len) / 7);
+			if (i) ctx.lineTo(Q0.x + nx * w, Q0.y + ny * w);
+			else ctx.moveTo(Q0.x + nx * w, Q0.y + ny * w);
+		}
+	}
+	ctx.stroke();
+}
+
+// --- provider heads: one small pre-rendered shape per family and colour ---
+
+const GLYPH_PX = 48;
+const glyphs = new Map<string, HTMLCanvasElement>();
+
+function star(g: CanvasRenderingContext2D, r: number, points: number, inner: number): void {
+	g.beginPath();
+	for (let i = 0; i < points * 2; i++) {
+		const a = (Math.PI * i) / points - Math.PI / 2;
+		const q = i % 2 ? r * inner : r;
+		if (i) g.lineTo(Math.cos(a) * q, Math.sin(a) * q);
+		else g.moveTo(Math.cos(a) * q, Math.sin(a) * q);
+	}
+	g.closePath();
+}
+
+/** Head shape of a family, centred on the origin with radius r. Also used for the legend in the settings. */
+export function familyShape(g: CanvasRenderingContext2D, family: Family, r: number): void {
+	switch (family) {
+		case 'claude': // sunburst
+			g.lineWidth = r * 0.26;
+			g.beginPath();
+			for (let i = 0; i < 8; i++) {
+				const a = (Math.PI * i) / 4 + 0.2;
+				g.moveTo(0, 0);
+				g.lineTo(Math.cos(a) * r * 0.88, Math.sin(a) * r * 0.88);
+			}
+			g.stroke();
+			break;
+		case 'openai': // hexagon ring
+			g.lineWidth = r * 0.28;
+			g.beginPath();
+			for (let i = 0; i < 6; i++) {
+				const a = (Math.PI * i) / 3 - Math.PI / 2;
+				g.lineTo(Math.cos(a) * r * 0.78, Math.sin(a) * r * 0.78);
+			}
+			g.closePath();
+			g.stroke();
+			break;
+		case 'google': // four-point spark
+			star(g, r * 0.98, 4, 0.34);
+			g.fill();
+			break;
+		case 'local': // chip
+			g.lineWidth = r * 0.24;
+			g.strokeRect(-r * 0.66, -r * 0.66, r * 1.32, r * 1.32);
+			g.fillRect(-r * 0.26, -r * 0.26, r * 0.52, r * 0.52);
+			break;
+		case 'other': // diamond
+			star(g, r * 0.92, 2, 0.72);
+			g.fill();
+			break;
+		case 'human':
+			g.beginPath();
+			g.arc(0, 0, r * 0.62, 0, TAU);
+			g.fill();
+			break;
+	}
+}
+
+function glyph(family: Family, color: string): HTMLCanvasElement {
+	const key = family + color;
+	let c = glyphs.get(key);
+	if (c) return c;
+	if (glyphs.size >= SPRITE_MAX * 2) glyphs.clear();
+	c = createEl('canvas');
+	c.width = GLYPH_PX;
+	c.height = GLYPH_PX;
+	const g = c.getContext('2d');
+	if (g) {
+		g.translate(GLYPH_PX / 2, GLYPH_PX / 2);
+		g.lineCap = 'round';
+		g.lineJoin = 'round';
+		g.strokeStyle = color;
+		g.fillStyle = color;
+		familyShape(g, family, GLYPH_PX / 2 - 1);
+	}
+	glyphs.set(key, c);
+	return c;
+}
+
+function stamp(ctx: CanvasRenderingContext2D, img: HTMLCanvasElement, p: Pt, r: number, a: number): void {
+	if (a <= 0.01) return;
+	ctx.globalAlpha = a > 1 ? 1 : a;
+	ctx.drawImage(img, p.x - r, p.y - r, r * 2, r * 2);
+}
+
+/** The trail behind a moving head; each family has its own. */
+function trail(ctx: CanvasRenderingContext2D, fx: Fx, c: Pt | null, h: number, caps: QualityCaps, u: number, k: number, a: number): void {
+	const s0 = Math.max(0, h - caps.tail);
+	const n = caps.trailSteps;
+	if (!caps.detail || fx.family === 'claude' || fx.family === 'other' || fx.family === 'human') {
+		const thin = caps.detail && fx.family !== 'claude' ? 0.6 : 1;
+		taper(ctx, A, B, c, s0, h, n, 3.6 * thin * u * k, fx.color, 0.5 * a * k);
+		taper(ctx, A, B, c, Math.max(0, h - caps.tail * 0.45), h, n, 1.6 * u * k, fx.color, 0.85 * a * k);
+		return;
+	}
+	if (fx.family === 'openai') {
+		helix(ctx, A, B, c, s0, h, n, 3 * u, 1.3 * u, fx.color, 0.8 * a * k);
+		return;
+	}
+	if (fx.family === 'google') {
+		taper(ctx, A, B, c, s0, h, n, 1.8 * u * k, fx.color, 0.55 * a * k);
+		const g = glyph('google', fx.color);
+		for (let i = 1; i <= 4; i++) {
+			const s = h - caps.tail * 0.22 * i;
+			if (s <= 0) break;
+			stamp(ctx, g, at(A, B, c, s, Q0), (4.4 - 0.7 * i) * u, a * (0.95 - 0.18 * i));
+		}
+		return;
+	}
+	// local: square blocks, like bits on a wire
+	ctx.fillStyle = fx.color;
+	for (let i = 1; i <= 6; i++) {
+		const s = h - caps.tail * 0.16 * i;
+		if (s <= 0) break;
+		at(A, B, c, s, Q0);
+		const q = (3.8 - 0.4 * i) * u;
+		ctx.globalAlpha = Math.min(1, a * (1 - 0.14 * i));
+		ctx.fillRect(Q0.x - q / 2, Q0.y - q / 2, q, q);
+	}
+}
+
+/**
+ * What the agent does to the note, told by shape and direction, not colour alone:
+ * reading opens outward (thin ring), writing closes inward onto a solid core, searching sweeps like a radar.
+ * q runs 0..1 over the mark.
+ */
+function mark(ctx: CanvasRenderingContext2D, p: Pt, op: string, color: string, q: number, u: number, a: number): void {
+	const e = easeOut(q);
+	const out = a * (1 - q * q);
+	switch (op) {
+		case 'read':
+			ring(ctx, p, color, (4 + 12 * e) * u, 0.8 * out, 1.3 * u);
+			ring(ctx, p, color, 3.4 * u, 0.9 * out, 1.3 * u);
+			return;
+		case 'search': {
+			const r = 14 * u;
+			const turn = q * TAU * 1.25;
+			ctx.setLineDash(DASH);
+			ring(ctx, p, color, r, 0.7 * out, 1.2 * u);
+			ctx.setLineDash(SOLID);
+			ctx.globalAlpha = Math.min(1, 0.3 * out);
+			ctx.fillStyle = color;
+			ctx.beginPath();
+			ctx.moveTo(p.x, p.y);
+			ctx.arc(p.x, p.y, r, turn, turn + 1.1);
+			ctx.fill();
+			dot(ctx, p, color, 1.8 * u, out);
+			return;
+		}
+		case 'delete': {
+			ring(ctx, p, color, (17 - 7 * e) * u, 0.7 * out, 1.4 * u);
+			const r = 7 * u;
+			ctx.globalAlpha = Math.min(1, out);
+			ctx.strokeStyle = color;
+			ctx.lineWidth = 2 * u;
+			ctx.beginPath();
+			ctx.moveTo(p.x - r, p.y - r);
+			ctx.lineTo(p.x + r, p.y + r);
+			ctx.moveTo(p.x + r, p.y - r);
+			ctx.lineTo(p.x - r, p.y + r);
+			ctx.stroke();
+			return;
+		}
+		default: {
+			// write, create, rename: ink lands and stays for a moment
+			ring(ctx, p, color, (16 - 8.5 * e) * u, 0.95 * out, 2.4 * u);
+			dot(ctx, p, color, (2.4 + 2 * e) * u, out);
+			if (op !== 'create') return;
+			const r0 = (10 + 2 * e) * u;
+			const r1 = r0 + 4 * u;
+			ctx.globalAlpha = Math.min(1, out);
+			ctx.beginPath();
+			ctx.moveTo(p.x - r1, p.y);
+			ctx.lineTo(p.x - r0, p.y);
+			ctx.moveTo(p.x + r0, p.y);
+			ctx.lineTo(p.x + r1, p.y);
+			ctx.moveTo(p.x, p.y - r1);
+			ctx.lineTo(p.x, p.y - r0);
+			ctx.moveTo(p.x, p.y + r0);
+			ctx.lineTo(p.x, p.y + r1);
+			ctx.stroke();
+		}
+	}
+}
+
+/** The last steps of each agent as a line that fades with age; the newest step grows with the flying head. */
+function paths(ctx: CanvasRenderingContext2D, scene: Scene, project: Projector, now: number, u: number, k: number): void {
+	const fade = scene.trailMs;
+	const fly = scene.opts.reducedMotion ? 1 : scene.opts.durationMs * 0.6;
+	const lists = scene.setLists();
+	for (let j = 0; j < lists.length; j++) {
+		const set = lists[j] as SetPoint[];
+		for (let i = 1; i < set.length; i++) {
+			const sp = set[i] as SetPoint;
+			const from = set[i - 1] as SetPoint;
+			const age = now - sp.t;
+			if (!sp.joined || age < 0 || age >= fade || !project(from.path, A) || !project(sp.path, B)) continue;
+			shift(B, sp.slot, u);
+			const c = control(A, B, sp.linked, sp.seed, sp.slot, C) ? C : null;
+			const h = easeInOut(clamp01(age / fly));
+			const x = age / fade;
+			const a = 0.42 * k * (1 - x) * (1 - x);
+			if (h < 1) {
+				// First part of the curve only (de Casteljau split at h).
+				at(A, B, c, h, H);
+				if (c) {
+					C.x = A.x + (C.x - A.x) * h;
+					C.y = A.y + (C.y - A.y) * h;
+				}
+				line(ctx, A, H, c, sp.color, a, 1.3 * u, !sp.linked);
+			} else line(ctx, A, B, c, sp.color, a, 1.3 * u, !sp.linked);
+		}
+	}
+}
+
 export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, project: Projector, now: number, o: DrawOpts): void {
 	const { name, intensity, reducedMotion } = scene.opts;
 	const caps = o.caps ?? HIGH;
@@ -212,82 +467,94 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, project: 
 		}
 	}
 
+	if (scene.showsTrail) paths(ctx, scene, project, now, u, k);
+
 	const pool = scene.pool;
 	for (let i = 0; i < pool.length; i++) {
 		const fx = pool[i];
-		if (!fx || !fx.active) continue;
-		const t = (now - fx.t0) / fx.dur;
-		if (t < 0 || t > 1 || !project(fx.to, B)) continue;
+		if (!fx) continue;
+		const cut = !fx.active && isCut(fx, now);
+		if (!fx.active && !cut) continue;
+		const t = clamp01((now - fx.t0) / fx.dur);
+		if (t >= 1 || now - fx.t0 < -1000 || !project(fx.to, B)) continue;
+		shift(B, fx.slot, u);
+		// Evicted by a newer agent: fade out over a moment. Everything below multiplies by f.
+		const f = cut ? 1 - (now - fx.cut) / CUT_MS : 1;
+		if (fx.minor || fx.behind >= FULL_PER_LANE) {
+			// One shape each: closing ring = writing, opening ring = the rest.
+			ring(ctx, B, fx.color, (fx.strong ? 11 - 6 * t : 4 + 6 * t) * u, 0.8 * k * f * (1 - t * t), (fx.strong ? 2.2 : 1.2) * u);
+			continue;
+		}
 		const hasA = !!fx.from && project(fx.from, A);
-		const env = envelope(t);
+		const c = hasA && control(A, B, fx.linked, fx.seed, fx.slot, C) ? C : null;
+		const env = envelope(t) * f;
 		const sz = (fx.strong ? 1.3 : 1) * u * k;
 
 		if (reducedMotion) {
-			// No travel: a soft fade in and out at the destination.
-			const soft = Math.sin(Math.PI * t);
-			if (hasA) line(ctx, A, B, control(A, B, fx, C) ? C : null, fx.color, 0.35 * soft * k, 1.4 * u, !fx.linked);
-			glow(ctx, B, fx.color, 15 * sz, 0.75 * soft);
+			// No travel: a soft fade in and out at the destination, with the same marks standing still.
+			const soft = Math.sin(Math.PI * t) * f;
+			if (hasA && !scene.showsTrail) line(ctx, A, B, c, fx.color, 0.35 * soft * k, 1.4 * u, !fx.linked);
+			glow(ctx, B, fx.color, 14 * sz, 0.6 * soft);
+			mark(ctx, B, fx.op, fx.color, 0.5, u, soft);
 			continue;
 		}
 
 		switch (name) {
 			case 'comet': {
+				// Without a start point the mark opens at once.
+				const land = hasA ? clamp01((t - 0.55) / 0.45) : t;
 				if (hasA) {
-					const c = control(A, B, fx, C) ? C : null;
 					const travel = clamp01(t / 0.6);
 					const h = easeInOut(travel);
-					const tail = caps.tail;
-					if (c) line(ctx, A, B, c, fx.color, 0.16 * env * k, 1 * u, true);
-					const fly = clamp01(t / 0.06) * (travel < 1 ? 1 : clamp01(1 - (t - 0.6) / 0.15));
-					taper(ctx, A, B, c, Math.max(0, h - tail), h, caps.trailSteps, 3.4 * u * k, fx.color, 0.5 * fly * k);
-					taper(ctx, A, B, c, Math.max(0, h - tail * 0.45), h, caps.trailSteps, 1.6 * u * k, fx.color, 0.85 * fly * k);
+					const fly = clamp01(t / 0.06) * (travel < 1 ? 1 : clamp01(1 - (t - 0.6) / 0.15)) * f;
+					trail(ctx, fx, c, h, caps, u, k, fly);
 					at(A, B, c, h, H);
-					glow(ctx, H, fx.color, 10 * sz, 0.9 * fly);
-					dot(ctx, H, fx.color, 2 * u, fly);
-					if (travel >= 1) {
-						const land = clamp01((t - 0.6) / 0.4);
-						glow(ctx, B, fx.color, 16 * sz, 0.85 * (1 - land * land));
-						ring(ctx, B, fx.color, (4 + 12 * easeOut(land)) * u, 0.6 * (1 - land), 1.2 * u);
-					}
-				} else {
-					glow(ctx, B, fx.color, 16 * sz, 0.85 * env);
-					ring(ctx, B, fx.color, (5 + 12 * easeOut(t)) * u, 0.6 * (1 - t), 1.3 * u);
+					glow(ctx, H, fx.color, 11 * sz, 0.75 * fly);
+					stamp(ctx, glyph(fx.family, fx.color), H, 6.2 * u, fly);
+				}
+				if (land > 0) {
+					glow(ctx, B, fx.color, 15 * sz, 0.6 * (1 - land * land) * f);
+					mark(ctx, B, fx.op, fx.color, land, u, f);
 				}
 				break;
 			}
 			case 'synapse': {
 				if (hasA) {
-					const c = control(A, B, fx, C) ? C : null;
 					line(ctx, A, B, c, fx.color, 0.08 * env * k, 4.5 * u, false);
 					line(ctx, A, B, c, fx.color, 0.45 * env * k, 1.2 * u, !fx.linked);
 					at(A, B, c, easeInOut(clamp01(t / 0.7)), H);
-					glow(ctx, H, fx.color, 9 * sz, 0.95 * env);
-					if (t < 0.35) glow(ctx, A, fx.color, 12 * sz, 0.6 * (1 - easeOut(t / 0.35)));
-					if (t > 0.55) glow(ctx, B, fx.color, 15 * sz, 0.85 * Math.sin(Math.PI * clamp01((t - 0.55) / 0.45)));
-				} else {
-					glow(ctx, B, fx.color, 15 * sz, 0.85 * env);
+					glow(ctx, H, fx.color, 9 * sz, 0.8 * env);
+					stamp(ctx, glyph(fx.family, fx.color), H, 5 * u, env);
+					if (t < 0.35) glow(ctx, A, fx.color, 12 * sz, 0.6 * (1 - easeOut(t / 0.35)) * f);
+				}
+				const land = hasA ? clamp01((t - 0.55) / 0.45) : t;
+				if (land > 0) {
+					glow(ctx, B, fx.color, 14 * sz, 0.7 * Math.sin(Math.PI * land) * f);
+					mark(ctx, B, fx.op, fx.color, land, u, f);
 				}
 				break;
 			}
 			case 'ripple': {
+				// Reading ripples outward, writing inward.
 				for (let r = 0; r < 3; r++) {
 					const q = clamp01(t * 1.3 - r * 0.18);
 					if (q <= 0 || q >= 1) continue;
 					const e = easeOut(q);
-					ring(ctx, B, fx.color, (4 + 24 * e) * sz, (1 - q) * (1 - q) * 0.85, (fx.strong ? 2 : 1.4) * u * (1 - 0.6 * e));
+					ring(ctx, B, fx.color, (4 + 24 * (fx.strong ? 1 - e : e)) * u * k, (1 - q) * (1 - q) * 0.85 * f, (fx.strong ? 2 : 1.4) * u * (1 - 0.6 * e));
 				}
-				glow(ctx, B, fx.color, 8 * sz, 0.6 * env);
-				dot(ctx, B, fx.color, 2.2 * u, env);
+				glow(ctx, B, fx.color, 8 * sz, 0.5 * env);
+				if (fx.op === 'read') dot(ctx, B, fx.color, 2.2 * u, env);
+				else mark(ctx, B, fx.op, fx.color, t, 0.8 * u, f);
 				break;
 			}
 			case 'constellation':
 			case 'heat': {
-				glow(ctx, B, fx.color, 12 * sz, 0.7 * env);
+				glow(ctx, B, fx.color, 12 * sz, 0.55 * env);
+				mark(ctx, B, fx.op, fx.color, t, 0.85 * u, f);
 				break;
 			}
 			case 'minimal': {
-				dot(ctx, B, fx.color, 2.6 * u, env);
-				ring(ctx, B, fx.color, (3 + 9 * easeOut(t)) * u, 0.7 * (1 - t), 1 * u);
+				mark(ctx, B, fx.op, fx.color, t, 0.8 * u, f);
 				break;
 			}
 		}

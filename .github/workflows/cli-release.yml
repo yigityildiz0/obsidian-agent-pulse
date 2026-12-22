@@ -65,10 +65,11 @@ jobs:
           mkdir -p ../dist
           name=agent-pulse-${{ matrix.target }}
           dir=target/${{ matrix.target }}/release
+          cp ../UPDATE.md "$dir/"
           if [ "${{ runner.os }}" = "Windows" ]; then
-            (cd "$dir" && 7z a -tzip "$GITHUB_WORKSPACE/dist/$name.zip" agent-pulse.exe)
+            (cd "$dir" && 7z a -tzip "$GITHUB_WORKSPACE/dist/$name.zip" agent-pulse.exe UPDATE.md)
           else
-            tar -C "$dir" -czf "../dist/$name.tar.gz" agent-pulse
+            tar -C "$dir" -czf "../dist/$name.tar.gz" agent-pulse UPDATE.md
           fi
       - uses: actions/upload-artifact@v4
         with:
@@ -90,3 +91,5 @@ jobs:
         with:
           files: dist/*
           fail_on_unmatched_files: true
+          # "latest release" must stay the plugin's: update checks read it.
+          make_latest: false

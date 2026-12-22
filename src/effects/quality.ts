@@ -11,14 +11,16 @@ export interface QualityCaps {
 	trailSteps: number;
 	/** Tail length as a fraction of the path. */
 	tail: number;
+	/** Provider-specific trails (double strand, sparks, blocks); off = one plain tail for everyone. */
+	detail: boolean;
 	/** Backing-store pixel ratio cap. */
 	dpr: number;
 }
 
 export function capsFor(tier: Tier, devicePixelRatio = 1): QualityCaps {
 	return tier === 'low'
-		? { particles: 48, trailSteps: 5, tail: 0.24, dpr: 1 }
-		: { particles: 160, trailSteps: 12, tail: 0.38, dpr: Math.max(1, Math.min(devicePixelRatio || 1, 2)) };
+		? { particles: 48, trailSteps: 5, tail: 0.24, detail: false, dpr: 1 }
+		: { particles: 160, trailSteps: 12, tail: 0.38, detail: true, dpr: Math.max(1, Math.min(devicePixelRatio || 1, 2)) };
 }
 
 export interface Hardware {

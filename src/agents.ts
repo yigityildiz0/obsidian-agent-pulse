@@ -1,4 +1,5 @@
 import { t, type StrKey } from './i18n';
+import { own } from './colors';
 import type { Op } from './protocol';
 
 const NAMES: Record<string, string> = {
@@ -13,17 +14,24 @@ const NAMES: Record<string, string> = {
 	opencode: 'opencode',
 	crush: 'Crush',
 	droid: 'Droid',
+	chatgpt: 'ChatGPT',
+	aider: 'Aider',
+	windsurf: 'Windsurf',
+	goose: 'Goose',
+	ollama: 'Ollama',
+	lmstudio: 'LM Studio',
+	llamacpp: 'llama.cpp',
 	cline: 'Cline',
 	roo: 'Roo Code',
 };
 
 /** Agents offered in the colour override list. */
-export const KNOWN_AGENTS = ['claude', 'codex', 'antigravity', 'gemini', 'qwen', 'kimi', 'cursor', 'copilot', 'opencode', 'crush', 'droid', 'human'];
+export const KNOWN_AGENTS = ['claude', 'codex', 'chatgpt', 'antigravity', 'gemini', 'ollama', 'lmstudio', 'qwen', 'kimi', 'cursor', 'copilot', 'opencode', 'crush', 'droid', 'human'];
 
 export function displayName(agent: string): string {
 	if (agent === 'human') return t('agentYou');
 	if (agent === 'unknown') return t('agentUnknown');
-	return NAMES[agent] ?? agent.charAt(0).toUpperCase() + agent.slice(1);
+	return own(NAMES, agent) ?? agent.charAt(0).toUpperCase() + agent.slice(1);
 }
 
 /** "Claude Code" → "Claude", "Gemini CLI" → "Gemini", for tight caption chips. */

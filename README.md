@@ -13,6 +13,18 @@ Watch your AI coding agents read and write your Obsidian vault, live.
 [![Network: none](https://img.shields.io/badge/network-none-2EA043)](#privacy-and-security)
 [![Docs: EN | TR](https://img.shields.io/badge/docs-EN%20%7C%20TR-informational)](#turkce)
 
+<p align="center">
+  <img src="docs/assets/hero.png" alt="Agent Pulse: the floating monitor and colored pulses moving across an Obsidian graph" width="100%">
+</p>
+
+**Get started in three steps:**
+
+1. **Install the plugin** and enable it in **Settings → Community plugins** ([how](#1-install-the-plugin)). Want a look first? Run the command **Start or stop demo**: it plays 45 seconds of made-up activity and writes nothing.
+2. In the plugin settings press **Set up**, then [install the small command line tool](#install-the-cli).
+3. Copy the hook for your agent from the same settings page ([where it goes](#3-connect-your-agent)). The next note your agent opens lights up.
+
+Using [Mindscape](https://github.com/yigityildiz0/obsidian-mindscape), the 3D view of your vault? The two work together: Mindscape draws the same pulses in space.
+
 When an agent such as Claude Code, Codex or Gemini opens or edits a note, a small command in the agent's hook writes one line to a log inside your vault.
 The Obsidian plugin follows that log and draws it: colored pulses travel across your graph, a caption strip names who is doing what, and a floating monitor lists every agent and subagent.
 Each agent and each subagent gets its own color. Nothing leaves your computer.
@@ -32,15 +44,17 @@ flowchart LR
   <a href="#turkce"><img alt="Türkçe" src="https://img.shields.io/badge/T%C3%BCrk%C3%A7e-1D4ED8?style=for-the-badge"></a>
 </p>
 
-<p align="center">
-  <img src="docs/assets/hero.png" alt="Agent Pulse: the floating monitor and colored pulses moving across an Obsidian graph" width="100%">
-</p>
-
 ## What it does
+
+**Who, and what they do, told by shape as well as color.** Each provider has its own head and trail; each operation has its own mark on the note. Reading opens outward, writing closes inward onto a solid core, searching sweeps like a radar.
+
+<p align="center">
+  <img src="docs/assets/signs.png" alt="Trails of Claude, Codex and ChatGPT, Gemini and Antigravity, local models and other agents; marks for read, write, search, create and delete" width="100%">
+</p>
 
 | | |
 |---|---|
-| <img src="docs/assets/monitor.png" alt="The floating pulse monitor with five lanes, two of them Explore subagents" width="100%"><br>**Floating monitor.** One lane per agent and subagent, with live counts, a 60-second activity sparkline, a mini map, a recent-events feed and a replay scrubber. | <img src="docs/assets/core-graph.png" alt="Obsidian's core Graph view with pulse effects drawn over it" width="100%"><br>**Graph effects.** Pulses are drawn over the core Graph, the Local graph and Galaxy View. Mindscape draws them natively. |
+| <img src="docs/assets/monitor.png" alt="The floating pulse monitor with a session summary, an agent filter and five lanes, one of them an Explore subagent" width="100%"><br>**Floating monitor.** One lane per agent and subagent, with live counts, a 60-second activity sparkline, a mini map, a recent-events feed and a replay scrubber. | <img src="docs/assets/core-graph.png" alt="Obsidian's core Graph view with pulse effects drawn over it" width="100%"><br>**Graph effects.** Pulses are drawn over the core Graph, the Local graph and Galaxy View. Mindscape draws them natively. |
 | <img src="docs/assets/styles.png" alt="The six effect styles side by side: Comet, Synapse, Ripple, Constellation, Heat, Minimal" width="100%"><br>**Six effect styles.** Comet, Synapse, Ripple, Constellation, Heat and Minimal. Pick one in the monitor or in settings. | <img src="docs/assets/caption.png" alt="The caption strip at the bottom of a graph view: Claude reading a note, Codex writing a note" width="100%"><br>**Caption strip.** "Claude · Explore: reading Systems map" at the bottom of every graph view, so you know who caused which pulse. |
 
 <p align="center">
@@ -78,7 +92,7 @@ You need three things: the plugin (Obsidian side), the CLI (writes the log) and 
 <details>
 <summary><b>Manual download</b></summary>
 
-1. Open the [latest release](https://github.com/yigityildiz0/obsidian-agent-pulse/releases/latest) and download `main.js`, `manifest.json` and `styles.css`.
+1. Open the [latest release](https://github.com/yigityildiz0/obsidian-agent-pulse/releases/latest) and download `main.js`, `manifest.json` and `styles.css` (or `agent-pulse.zip`, which also carries [UPDATE.md](UPDATE.md)).
 2. Put the three files in `<your vault>/.obsidian/plugins/agent-pulse/` (create the folder).
 3. Restart Obsidian, then enable **Agent Pulse** under **Settings → Community plugins**.
 
@@ -243,7 +257,9 @@ Facts for agents reading this repo:
 
 **Monitor and captions**
 - Floating, draggable, resizable monitor. `Escape` collapses it. Open it from the ribbon icon, the status bar item (`Pulse · n`) or the command palette.
-- Per lane: agent and subagent label, current note and action, read and write counts, 60-second sparkline.
+- Session summary: notes read, notes written, searches and the most touched notes. **Copy session summary** puts it on the clipboard as Markdown with links, ready for a daily note.
+- Agent filter: press an agent to see only its lanes, events, replay and pulses. Press **All** to go back.
+- Per lane: an icon for the operation (filled when writing), agent and subagent label, current note and action, read and write counts, 60-second sparkline.
 - Recent-events feed. Click a note to open it.
 - Mini map of the notes being touched, drawn with the selected effect style.
 - Replay of the last 15 minutes (up to 5000 events) at 1x, 4x or 16x. Replay never writes files.
@@ -251,7 +267,10 @@ Facts for agents reading this repo:
 
 **Graph effects**
 - Six styles: Comet, Synapse, Ripple, Constellation, Heat, Minimal.
-- Travel along links when the agent moves between linked notes. Writes, creates and deletes are drawn stronger than reads.
+- Pulses travel along links when the agent moves between linked notes, and in an arc otherwise. The last few steps of each agent stay as a line that fades (**Recent path**, Comet and Synapse).
+- Own head and trail for Claude, OpenAI (Codex, ChatGPT), Google (Gemini, Antigravity), local models (Ollama, LM Studio, llama.cpp) and everyone else; own mark for read, write, search, create and delete.
+- Agents working on the same note take places around it instead of covering each other. With more agents than **Simultaneous lanes**, the rest show as small rings.
+- Every option in the settings has a reset button. Row spacing, caption strip and status bar item can be changed too.
 - Settings: duration (400 to 6000 ms), intensity (0.2 to 1.5), simultaneous lanes (1 to 12). Honors the system "reduce motion" setting.
 - The effects read the graph renderer in a read-only way. If a view cannot be read (for example an older Obsidian renderer), you get captions only and a one-time notice.
 
@@ -269,7 +288,7 @@ Facts for agents reading this repo:
 **Other**
 - 12 interface languages: English, Türkçe, Deutsch, Español, Français, Italiano, Português, 中文, 日本語, 한국어, Русский, Polski. Default follows Obsidian.
 - Reads the older Cortex Graph log (`.cortex/activity.jsonl`) if you turn it on. It is switched on automatically only if that file exists the first time the plugin loads.
-- Commands: toggle monitor, pause or resume, start or stop demo (45 seconds), copy hook snippet.
+- Commands: toggle monitor, pause or resume, start or stop demo (45 seconds), copy hook snippet, copy session summary.
 
 ## Technical reference
 
@@ -415,6 +434,10 @@ Agent Pulse is built so that it can show what agents touch without becoming a se
 - Hooks run with your user rights on every matching tool call. Read a snippet before you paste it. Yours should contain nothing except `agent-pulse hook --agent <name>`.
 - A `Bash` or `PowerShell` hook payload contains the command the agent ran. The CLI only looks at it to find a simple one-file read and never stores it.
 
+## Updating
+
+Tell your AI assistant **“update”**: the plugin's `main.js` starts with a link to [UPDATE.md](UPDATE.md), which gives it the repository, your version and the safe steps.
+
 ## Credits and license
 
 Made by [Yiğit Yıldız](https://github.com/yigityildiz0). MIT licensed, see [LICENSE](LICENSE). Color-blind-safe palette: Okabe and Ito. The legacy log format is the one used by Cortex Graph. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
@@ -443,6 +466,18 @@ Yapay zekâ kodlama ajanlarının Obsidian kasanı okuyup yazışını canlı iz
 [![Yalnız masaüstü](https://img.shields.io/badge/platform-masa%C3%BCst%C3%BC-555)](#gizlilik-ve-guvenlik)
 [![Ağ: yok](https://img.shields.io/badge/a%C4%9F-yok-2EA043)](#gizlilik-ve-guvenlik)
 
+<p align="center">
+  <img src="docs/assets/hero.png" alt="Agent Pulse: yüzen monitör ve Obsidian grafiğinde dolaşan renkli darbeler" width="100%">
+</p>
+
+**Üç adımda başla:**
+
+1. **Eklentiyi kur** ve **Ayarlar → Topluluk eklentileri** bölümünden aç ([nasıl](#1-eklentiyi-kur)). Önce görmek istersen **Demoyu başlat ya da durdur** komutunu çalıştır: 45 saniyelik uydurma bir etkinlik oynatır, hiçbir şey yazmaz.
+2. Eklenti ayarlarında **Kur** düğmesine bas, sonra [küçük komut satırı aracını kur](#cli-kurulumu).
+3. Ajanının hook'unu aynı ayar sayfasından kopyala ([nereye konur](#3-ajanını-bağla)). Ajanının açacağı bir sonraki not ışıldar.
+
+Kasanı 3B gösteren [Mindscape](https://github.com/yigityildiz0/obsidian-mindscape) eklentisini kullanıyorsan ikisi birlikte çalışır: Mindscape aynı darbeleri uzayda çizer.
+
 Claude Code, Codex ya da Gemini gibi bir ajan bir notu açtığında ya da düzenlediğinde, ajanın hook'undaki küçük bir komut kasanın içindeki bir günlüğe tek satır yazar.
 Obsidian eklentisi bu günlüğü izler ve çizer: renkli darbeler grafiğinde dolaşır, alt şeritte kimin ne yaptığı yazar, yüzen bir monitör de her ajanı ve alt ajanı listeler.
 Her ajanın ve her alt ajanın kendi rengi var. Hiçbir veri bilgisayarından çıkmaz.
@@ -462,15 +497,17 @@ flowchart LR
   <a href="#english"><img alt="English" src="https://img.shields.io/badge/English-1D4ED8?style=for-the-badge"></a>
 </p>
 
-<p align="center">
-  <img src="docs/assets/hero.png" alt="Agent Pulse: yüzen monitör ve Obsidian grafiğinde dolaşan renkli darbeler" width="100%">
-</p>
-
 ## Ne yapar
+
+**Kim, ne yapıyor: renkle birlikte şekil de söyler.** Her sağlayıcının kendi başı ve izi, her işlemin notun üzerinde kendi işareti var. Okuma dışa açılır, yazma içe kapanıp dolu bir çekirdeğe oturur, arama radar gibi tarar.
+
+<p align="center">
+  <img src="docs/assets/signs.png" alt="Claude, Codex ve ChatGPT, Gemini ve Antigravity, yerel modeller ve diğer ajanların izleri; okuma, yazma, arama, oluşturma ve silme işaretleri" width="100%">
+</p>
 
 | | |
 |---|---|
-| <img src="docs/assets/monitor.png" alt="Beş şeritli yüzen darbe monitörü, ikisi Explore alt ajanı" width="100%"><br>**Yüzen monitör.** Her ajan ve alt ajan için bir şerit: canlı sayaçlar, son 60 saniyelik etkinlik çizgisi, mini harita, son olaylar akışı ve tekrar oynatma çubuğu. | <img src="docs/assets/core-graph.png" alt="Obsidian'ın çekirdek Graf görünümü ve üstüne çizilen darbe efektleri" width="100%"><br>**Grafik efektleri.** Darbeler çekirdek Graf, Yerel graf ve Galaxy View üzerine çizilir. Mindscape bunları kendi içinde çizer. |
+| <img src="docs/assets/monitor.png" alt="Oturum özeti, ajan süzgeci ve biri Explore alt ajanı olan beş şeritle yüzen monitör" width="100%"><br>**Yüzen monitör.** Her ajan ve alt ajan için bir şerit: canlı sayaçlar, son 60 saniyelik etkinlik çizgisi, mini harita, son olaylar akışı ve tekrar oynatma çubuğu. | <img src="docs/assets/core-graph.png" alt="Obsidian'ın çekirdek Graf görünümü ve üstüne çizilen darbe efektleri" width="100%"><br>**Grafik efektleri.** Darbeler çekirdek Graf, Yerel graf ve Galaxy View üzerine çizilir. Mindscape bunları kendi içinde çizer. |
 | <img src="docs/assets/styles.png" alt="Yan yana altı efekt stili: Comet, Synapse, Ripple, Constellation, Heat, Minimal" width="100%"><br>**Altı efekt stili.** Comet, Synapse, Ripple, Constellation, Heat ve Minimal. Monitörden ya da ayarlardan seç. | <img src="docs/assets/caption.png" alt="Graf görünümünün altındaki alt yazı şeridi: Claude bir notu okuyor, Codex bir notu yazıyor" width="100%"><br>**Alt yazı şeridi.** Her graf görünümünün altında "Claude · Explore: Sistem haritası okunuyor" gibi bir satır; hangi darbeyi kimin yaptığı belli olur. |
 
 <p align="center">
@@ -508,7 +545,7 @@ flowchart LR
 <details>
 <summary><b>Elle indirme</b></summary>
 
-1. [Son sürümü](https://github.com/yigityildiz0/obsidian-agent-pulse/releases/latest) aç; `main.js`, `manifest.json` ve `styles.css` dosyalarını indir.
+1. [Son sürümü](https://github.com/yigityildiz0/obsidian-agent-pulse/releases/latest) aç; `main.js`, `manifest.json` ve `styles.css` dosyalarını indir (ya da [UPDATE.md](UPDATE.md) dosyasını da taşıyan `agent-pulse.zip`).
 2. Üç dosyayı `<kasan>/.obsidian/plugins/agent-pulse/` klasörüne koy (klasörü sen oluştur).
 3. Obsidian'ı yeniden başlat, **Ayarlar → Topluluk eklentileri** altında **Agent Pulse**'ı etkinleştir.
 
@@ -679,7 +716,9 @@ Bu depoyu okuyan ajanlar için kısa bilgiler:
 
 **Monitör ve alt yazılar**
 - Yüzen, sürüklenebilen, boyutu değişen monitör. `Escape` onu küçültür. Şerit simgesinden, durum çubuğundaki `Pulse · n` öğesinden ya da komut paletinden açılır.
-- Şerit başına: ajan ve alt ajan etiketi, üzerinde çalışılan not ve eylem, okuma ve yazma sayıları, 60 saniyelik etkinlik çizgisi.
+- Oturum özeti: okunan not, yazılan not, arama sayısı ve en çok dokunulan notlar. **Oturum özetini kopyala**, özeti günlük nota yapıştırmaya hazır, bağlantılı Markdown olarak panoya koyar.
+- Ajan süzgeci: bir ajana basınca yalnız onun şeritleri, olayları, tekrarı ve darbeleri görünür. **Tümü** ile geri dönülür.
+- Şerit başına: işlemin simgesi (yazarken dolu), ajan ve alt ajan etiketi, üzerinde çalışılan not ve eylem, okuma ve yazma sayıları, 60 saniyelik etkinlik çizgisi.
 - Son olaylar akışı. Bir nota tıklayınca açılır.
 - Dokunulan notların mini haritası, seçili efekt stiliyle çizilir.
 - Son 15 dakikanın (en fazla 5000 olay) 1x, 4x ya da 16x hızda tekrar oynatılması. Tekrar oynatma hiçbir dosyaya yazmaz.
@@ -687,7 +726,10 @@ Bu depoyu okuyan ajanlar için kısa bilgiler:
 
 **Grafik efektleri**
 - Altı stil: Comet, Synapse, Ripple, Constellation, Heat, Minimal.
-- Ajan bağlantılı notlar arasında geçince darbe bağlantı boyunca ilerler. Yazma, oluşturma ve silme okumadan daha güçlü çizilir.
+- Ajan bağlantılı notlar arasında geçince darbe bağlantı boyunca, bağlantısızsa bir yay çizerek ilerler. Her ajanın son birkaç adımı yavaşça solan bir çizgi olarak kalır (**Son yol**; Comet ve Synapse).
+- Claude, OpenAI (Codex, ChatGPT), Google (Gemini, Antigravity), yerel modeller (Ollama, LM Studio, llama.cpp) ve diğerleri için ayrı baş ve iz; okuma, yazma, arama, oluşturma ve silme için ayrı işaret.
+- Aynı not üzerinde çalışan ajanlar üst üste binmez, notun çevresine dizilir. Ajan sayısı **Eş zamanlı kulvar** ayarını aşarsa fazlası küçük halkalarla gösterilir.
+- Ayarlardaki seçeneklerin yanında varsayılana döndürme düğmesi var. Satır aralığı, alt yazı şeridi ve durum çubuğu öğesi de değiştirilebilir.
 - Ayarlar: süre (400 ile 6000 ms), yoğunluk (0,2 ile 1,5), eş zamanlı şerit sayısı (1 ile 12). Sistemin "hareketi azalt" ayarına uyar.
 - Efektler graf çizicisini yalnız okuyarak kullanır. Bir görünüm okunamazsa (örneğin eski bir Obsidian çizicisi) yalnız alt yazılar çalışır ve bir kez bildirim çıkar.
 
@@ -705,7 +747,7 @@ Bu depoyu okuyan ajanlar için kısa bilgiler:
 **Diğer**
 - 12 arayüz dili: English, Türkçe, Deutsch, Español, Français, Italiano, Português, 中文, 日本語, 한국어, Русский, Polski. Varsayılan olarak Obsidian'ın dilini izler.
 - Eski Cortex Graph günlüğünü (`.cortex/activity.jsonl`) açarsan okur. Eklenti ilk yüklendiğinde bu dosya varsa kendiliğinden açılır.
-- Komutlar: monitörü aç/kapat, duraklat/sürdür, demoyu başlat/durdur (45 saniye), hook örneğini kopyala.
+- Komutlar: monitörü aç/kapat, duraklat/sürdür, demoyu başlat/durdur (45 saniye), hook örneğini kopyala, oturum özetini kopyala.
 
 ## Teknik başvuru
 
@@ -854,6 +896,10 @@ Agent Pulse, ajanların neye dokunduğunu notlarının ikinci bir kopyasına dö
 - Günlük güvenilmeyen bir girdidir: başka bir program ona satır ekleyebilir. Eklenti her satırı doğrular; kötü bir satırın yapabileceği en fazla var olan bir nota darbe göstermektir.
 - Hook'lar eşleşen her araç çağrısında kullanıcı yetkinle çalışır. Bir örneği yapıştırmadan önce oku. Seninkinde `agent-pulse hook --agent <ad>` dışında bir şey olmamalı.
 - Bir `Bash` ya da `PowerShell` hook yükü, ajanın çalıştırdığı komutu içerir. CLI onu yalnız tek dosyalık basit bir okumayı bulmak için inceler, hiçbir yere kaydetmez.
+
+## Güncelleme
+
+Yapay zekâ asistanına **“güncelle”** demek yeterli: eklentinin `main.js` dosyasının başında adresi duran [UPDATE.md](UPDATE.md) ona depoyu, kurulu sürümü ve güvenli adımları söyler.
 
 ## Katkıda bulunanlar ve lisans
 

@@ -1,11 +1,13 @@
 import { App, Modal, PluginSettingTab, Setting } from 'obsidian';
 import { KNOWN_AGENTS, displayName } from '../agents';
 import { baseColor } from '../colors';
+import { FAMILIES, familyOf } from '../families';
 import { prepareCanvas, type Surface } from '../effects/Animator';
-import { drawScene, type Pt } from '../effects/draw';
+import { drawScene, familyShape, type Pt } from '../effects/draw';
 import { Scene, STYLES, type StyleName } from '../effects/Scene';
 import { QUALITY_PREFS, type QualityPref } from '../effects/quality';
-import { LANGS, t, type LangPref } from '../i18n';
+import { LANGS, t, type LangPref, type StrKey } from '../i18n';
+import { DEFAULTS, DENSITIES, type Density } from '../settings';
 import type AgentPulsePlugin from '../main';
 import { STYLE_KEYS } from './Monitor';
 import { renderSnippets } from './snippets';
@@ -31,6 +33,18 @@ const PREVIEW_WALK: [string, string, boolean][] = [
 	['d', 'e', true],
 	['e', 'f', false],
 	['f', 'a', true],
+];
+
+type ToggleKey = 'enabled' | 'showVaultChanges' | 'reduceMotion' | 'captions' | 'colorBlind' | 'blurNames' | 'trail' | 'statusBar';
+
+/** Agents and operations the preview walks through, so every shape is seen. */
+const PREVIEW_CAST: [string, string][] = [
+	['claude', 'read'],
+	['codex', 'write'],
+	['gemini', 'search'],
+	['ollama', 'create'],
+	['claude', 'write'],
+	['cursor', 'read'],
 ];
 
 class StylePreview implements Surface {
@@ -73,11 +87,12 @@ class StylePreview implements Surface {
 		this.scene.opts = this.plugin.styleOpts();
 		this.scene.setCap(this.plugin.animator.caps.particles);
 		const [from, to, linked] = PREVIEW_WALK[this.step++ % PREVIEW_WALK.length] ?? ['a', 'b', true];
-		this.scene.add({ lane: 'preview', color: this.plugin.colorFor('claude'), path: to, prev: from, linkedToPrev: linked, op: this.step % 4 ? 'read' : 'write' }, Date.now());
+		const [agent, op] = PREVIEW_CAST[this.step % PREVIEW_CAST.length] ?? ['claude', 'read'];
+		this.scene.add({ lane: 'preview', agent, color: this.plugin.colorFor(agent), path: to, prev: from, linkedToPrev: linked, op }, Date.now());
 		this.plugin.animator.kick();
 	}
 
-	draw(now: number): boolean {
+	draw(now: number): boolean | 'slow' {
 		const { w, h } = this;
 		if (!w || !h || !this.canvas.isConnected) return false;
 		const caps = this.plugin.animator.caps;
@@ -91,7 +106,7 @@ class StylePreview implements Surface {
 		}
 		ctx.fill();
 		drawScene(ctx, this.scene, this.pos, now, { unit: 0.9, caps });
-		return this.scene.alive(now);
+		return this.scene.moving(now) || (this.scene.alive(now) && 'slow');
 	}
 
 	destroy(): void {
@@ -129,6 +144,66 @@ export class PulseSettingTab extends PluginSettingTab {
 		this.render();
 	}
 
+	/** Adds a "reset to default" button, active only while the value differs. */
+	private resettable<K extends 'durationMs' | 'intensity' | 'maxLanes' | 'style' | 'quality' | 'density' | ToggleKey>(row: Setting, key: K, apply: () => void): (changed?: boolean) => void {
+		const s = this.plugin.settings;
+		let button: { setDisabled(d: boolean): unknown } | null = null;
+		const sync = () => void button?.setDisabled(s[key] === DEFAULTS[key]);
+		row.addExtraButton((b) => {
+			button = b;
+			b.setIcon('rotate-ccw')
+				.setTooltip(t('resetColor'))
+				.onClick(async () => {
+					s[key] = DEFAULTS[key];
+					await this.plugin.saveSettings();
+					apply();
+					this.render();
+				});
+		});
+		sync();
+		return sync;
+	}
+
+	/** Toggle bound to a setting, with description and reset. */
+	private toggle(parent: HTMLElement, key: ToggleKey, name: StrKey, desc: StrKey, apply: () => void): void {
+		const p = this.plugin;
+		const s = p.settings;
+		const row = new Setting(parent).setName(t(name)).setDesc(t(desc));
+		let sync = () => {};
+		row.addToggle((tg) =>
+			tg.setValue(s[key]).onChange(async (v) => {
+				s[key] = v;
+				sync();
+				await p.saveSettings();
+				apply();
+			}),
+		);
+		sync = this.resettable(row, key, apply);
+	}
+
+	private slider(parent: HTMLElement, key: 'durationMs' | 'intensity' | 'maxLanes', name: StrKey, desc: StrKey, limits: [number, number, number], unit = ''): void {
+		const p = this.plugin;
+		const s = p.settings;
+		const row = new Setting(parent).setName(t(name)).setDesc(t(desc));
+		const value = row.controlEl.createSpan({ cls: 'ap-value' });
+		const show = () => value.setText(`${Math.round(s[key] * 10) / 10}${unit}`);
+		show();
+		let sync = () => {};
+		row.addSlider((sl) =>
+			sl
+				.setLimits(...limits)
+				.setValue(s[key])
+				.onChange(async (v) => {
+					s[key] = v;
+					show();
+					sync();
+					p.applyStyle();
+					await p.saveSettings();
+				}),
+		);
+		sync = this.resettable(row, key, () => p.applyStyle());
+	}
+
 	/** Builds the tab; also used to re-render after changes that alter other rows. */
 	private render(): void {
 		const { containerEl } = this;
@@ -157,16 +232,7 @@ export class PulseSettingTab extends PluginSettingTab {
 
 		// Sources
 		new Setting(containerEl).setName(t('secSources')).setHeading();
-		new Setting(containerEl)
-			.setName(t('enabled'))
-			.setDesc(t('enabledDesc'))
-			.addToggle((tg) =>
-				tg.setValue(s.enabled).onChange(async (v) => {
-					s.enabled = v;
-					await p.saveSettings();
-					p.restartSources();
-				}),
-			);
+		this.toggle(containerEl, 'enabled', 'enabled', 'enabledDesc', () => p.restartSources());
 		new Setting(containerEl)
 			.setName(t('legacy'))
 			.setDesc(t('legacyDesc'))
@@ -177,102 +243,70 @@ export class PulseSettingTab extends PluginSettingTab {
 					p.restartSources();
 				}),
 			);
-		new Setting(containerEl)
-			.setName(t('vaultChanges'))
-			.setDesc(t('vaultChangesDesc'))
-			.addToggle((tg) =>
-				tg.setValue(s.showVaultChanges).onChange(async (v) => {
-					s.showVaultChanges = v;
-					await p.saveSettings();
-				}),
-			);
+		this.toggle(containerEl, 'showVaultChanges', 'vaultChanges', 'vaultChangesDesc', () => {});
 
 		// Look
 		new Setting(containerEl).setName(t('secLook')).setHeading();
-		new Setting(containerEl)
+		const styleRow = new Setting(containerEl)
 			.setName(t('effectStyle'))
 			.setDesc(t('styleDesc'))
 			.addDropdown((d) => {
 				for (const st of STYLES) d.addOption(st, t(STYLE_KEYS[st]));
-				d.setValue(s.style).onChange((v) => p.setStyle(v as StyleName));
+				d.setValue(s.style).onChange((v) => {
+					p.setStyle(v as StyleName);
+					syncStyle();
+				});
 			});
+		const syncStyle = this.resettable(styleRow, 'style', () => p.setStyle(s.style));
 		const prevWrap = containerEl.createDiv({ cls: 'ap-preview-wrap' });
 		const canvas = prevWrap.createEl('canvas', { cls: 'ap-preview', attr: { role: 'img', 'aria-label': t('preview') } });
 		this.preview = new StylePreview(p, canvas);
 
-		new Setting(containerEl)
-			.setName(t('duration'))
-			.setDesc(t('durationDesc'))
-			.addSlider((sl) =>
-				sl
-					.setLimits(400, 6000, 100)
-					.setValue(s.durationMs)
-					.onChange(async (v) => {
-						s.durationMs = v;
-						p.applyStyle();
-						await p.saveSettings();
-					}),
-			);
-		new Setting(containerEl)
-			.setName(t('intensity'))
-			.setDesc(t('intensityDesc'))
-			.addSlider((sl) =>
-				sl
-					.setLimits(0.2, 1.5, 0.1)
-					.setValue(s.intensity)
-					.onChange(async (v) => {
-						s.intensity = v;
-						p.applyStyle();
-						await p.saveSettings();
-					}),
-			);
-		new Setting(containerEl)
-			.setName(t('maxLanes'))
-			.setDesc(t('maxLanesDesc'))
-			.addSlider((sl) =>
-				sl
-					.setLimits(1, 12, 1)
-					.setValue(s.maxLanes)
-					.onChange(async (v) => {
-						s.maxLanes = v;
-						p.applyStyle();
-						await p.saveSettings();
-					}),
-			);
+		this.legend(containerEl);
+
+		this.toggle(containerEl, 'trail', 'trail', 'trailDesc', () => p.applyStyle());
+		this.slider(containerEl, 'durationMs', 'duration', 'durationDesc', [400, 6000, 100], ' ms');
+		this.slider(containerEl, 'intensity', 'intensity', 'intensityDesc', [0.2, 1.5, 0.1], '×');
+		this.slider(containerEl, 'maxLanes', 'maxLanes', 'maxLanesDesc', [1, 12, 1]);
 		const qualityKeys = { auto: 'qualityAuto', low: 'qualityLow', high: 'qualityHigh' } as const;
-		new Setting(containerEl)
+		const qualityRow = new Setting(containerEl)
 			.setName(t('quality'))
 			.setDesc(t('qualityDesc'))
 			.addDropdown((d) => {
 				for (const q of QUALITY_PREFS) d.addOption(q, t(qualityKeys[q]));
-				d.setValue(s.quality).onChange((v) => p.setQuality(v as QualityPref));
+				d.setValue(s.quality).onChange((v) => {
+					p.setQuality(v as QualityPref);
+					syncQuality();
+				});
 			});
-		new Setting(containerEl)
-			.setName(t('reduceMotion'))
-			.setDesc(t('reduceMotionDesc'))
-			.addToggle((tg) => tg.setValue(s.reduceMotion).onChange((v) => p.setReduceMotion(v)));
-		new Setting(containerEl)
-			.setName(t('captions'))
-			.setDesc(t('captionsDesc'))
-			.addToggle((tg) =>
-				tg.setValue(s.captions).onChange(async (v) => {
-					s.captions = v;
+		const syncQuality = this.resettable(qualityRow, 'quality', () => p.setQuality(s.quality));
+		this.toggle(containerEl, 'reduceMotion', 'reduceMotion', 'reduceMotionDesc', () => p.setReduceMotion(s.reduceMotion));
+
+		// Monitor and captions
+		new Setting(containerEl).setName(t('secPanel')).setHeading();
+		const densityRow = new Setting(containerEl)
+			.setName(t('density'))
+			.setDesc(t('densityDesc'))
+			.addDropdown((d) => {
+				for (const x of DENSITIES) d.addOption(x, t(x === 'compact' ? 'densityCompact' : 'densityComfortable'));
+				d.setValue(s.density).onChange(async (v) => {
+					s.density = v as Density;
+					syncDensity();
 					await p.saveSettings();
-					p.overlays.renderCaptions(Date.now());
-				}),
-			);
-		new Setting(containerEl)
-			.setName(t('colorBlind'))
-			.setDesc(t('colorBlindDesc'))
-			.addToggle((tg) =>
-				tg.setValue(s.colorBlind).onChange(async (v) => {
-					s.colorBlind = v;
-					await p.saveSettings();
-					p.recolor();
-					this.render();
-				}),
-			);
-		new Setting(containerEl).setName(t('agentColors')).setDesc(t('agentColorsDesc'));
+					p.scheduleUi();
+				});
+			});
+		const syncDensity = this.resettable(densityRow, 'density', () => p.scheduleUi());
+		this.toggle(containerEl, 'captions', 'captions', 'captionsDesc', () => p.overlays.renderCaptions(Date.now()));
+		this.toggle(containerEl, 'statusBar', 'statusBarShow', 'statusBarShowDesc', () => p.updateStatus());
+
+		// Colors
+		new Setting(containerEl).setName(t('agentColors')).setHeading();
+		this.toggle(containerEl, 'colorBlind', 'colorBlind', 'colorBlindDesc', () => {
+			p.recolor();
+			this.render();
+		});
+		containerEl.createEl('p', { cls: 'setting-item-description', text: t('agentColorsDesc') });
 		const grid = containerEl.createDiv({ cls: 'ap-color-grid' });
 		for (const agent of KNOWN_AGENTS) {
 			const def = baseColor(agent, s.colorBlind);
@@ -302,10 +336,7 @@ export class PulseSettingTab extends PluginSettingTab {
 
 		// Privacy
 		new Setting(containerEl).setName(t('secPrivacy')).setHeading();
-		new Setting(containerEl)
-			.setName(t('blur'))
-			.setDesc(t('blurDesc'))
-			.addToggle((tg) => tg.setValue(s.blurNames).onChange((v) => p.setBlur(v)));
+		this.toggle(containerEl, 'blurNames', 'blur', 'blurDesc', () => p.setBlur(s.blurNames));
 		new Setting(containerEl)
 			.setName(t('exclude'))
 			.setDesc(t('excludeDesc'))
@@ -324,30 +355,7 @@ export class PulseSettingTab extends PluginSettingTab {
 						}, 600);
 					});
 			});
-		let armed = false;
-		new Setting(containerEl)
-			.setName(t('clearLog'))
-			.setDesc(t('clearLogDesc'))
-			.addButton((b) =>
-				b
-					.setButtonText(t('clearBtn'))
-					.onClick(async () => {
-						if (!armed) {
-							armed = true;
-							b.setButtonText(t('clearConfirm'));
-							window.setTimeout(() => {
-								armed = false;
-								b.setButtonText(t('clearBtn'));
-							}, 4000);
-							return;
-						}
-						armed = false;
-						b.setButtonText(t('clearBtn'));
-						await p.clearLog();
-					})
-					// mod-warning styling without the 1.13-only setDestructive()
-					.buttonEl.addClass('mod-warning'),
-			);
+		this.confirmed(new Setting(containerEl).setName(t('clearLog')).setDesc(t('clearLogDesc')), t('clearBtn'), () => p.clearLog());
 
 		// Connect agents
 		new Setting(containerEl).setName(t('secConnect')).setHeading();
@@ -380,6 +388,59 @@ export class PulseSettingTab extends PluginSettingTab {
 			.setName(t('orkestra'))
 			.setDesc(t('orkestraDesc'))
 			.addButton((b) => b.setButtonText(t('openLink')).onClick(() => window.open(ORKESTRA_URL)));
+
+		new Setting(containerEl).setName(t('resetAll')).setHeading();
+		this.confirmed(new Setting(containerEl).setName(t('resetAll')).setDesc(t('resetAllDesc')), t('resetColor'), async () => {
+			await p.resetSettings();
+			this.render();
+		});
+	}
+
+	/** Button that asks for a second click before it acts. */
+	private confirmed(row: Setting, label: string, act: () => Promise<void>): void {
+		let armed = false;
+		row.addButton((b) =>
+			b
+				.setButtonText(label)
+				.onClick(async () => {
+					if (!armed) {
+						armed = true;
+						b.setButtonText(t('clearConfirm'));
+						window.setTimeout(() => {
+							armed = false;
+							b.setButtonText(label);
+						}, 4000);
+						return;
+					}
+					armed = false;
+					b.setButtonText(label);
+					await act();
+				})
+				// mod-warning styling without the 1.13-only setDestructive()
+				.buttonEl.addClass('mod-warning'),
+		);
+	}
+
+	/** Which head shape belongs to which provider. */
+	private legend(parent: HTMLElement): void {
+		const el = parent.createDiv({ cls: 'ap-legend', attr: { role: 'list' } });
+		const samples = { claude: 'claude', openai: 'codex', google: 'gemini', local: 'ollama', other: 'cursor', human: 'human' } as const;
+		const labels = { claude: 'Claude', openai: 'Codex, ChatGPT', google: 'Gemini, Antigravity', local: t('famLocal'), other: t('famOther'), human: t('agentYou') };
+		for (const f of FAMILIES) {
+			const item = el.createSpan({ cls: 'ap-legend-item', attr: { role: 'listitem' } });
+			const c = item.createEl('canvas', { cls: 'ap-legend-shape', attr: { 'aria-hidden': 'true' } });
+			const g = prepareCanvas(c, 18, 18, 2);
+			if (g) {
+				const color = this.plugin.colorFor(samples[f]);
+				g.translate(9, 9);
+				g.lineCap = 'round';
+				g.lineJoin = 'round';
+				g.strokeStyle = color;
+				g.fillStyle = color;
+				familyShape(g, familyOf(samples[f]), 8.5);
+			}
+			item.createSpan({ cls: 'ap-legend-text', text: labels[f] });
+		}
 	}
 
 	hide(): void {

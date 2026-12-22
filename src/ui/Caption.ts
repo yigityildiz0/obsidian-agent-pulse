@@ -3,11 +3,13 @@ import { laneLabelShort, opParts } from '../agents';
 import { t } from '../i18n';
 import { IDLE_MS, type LaneState } from '../lanes';
 import type AgentPulsePlugin from '../main';
-import { StableOrder } from './limits';
+import { StableOrder, sideInsets } from './limits';
 
 export const CAPTION_HIDE_MS = 20_000;
 /** Visible chips; the rest collapse into one "+N" chip. */
 export const MAX_CHIPS = 3;
+/** Side panels a graph view can lay over the strip (Mindscape, Galaxy View). */
+const PANELS = '.galaxy-panel, .ms-nav-buttons';
 /** Matches the CSS fade-out. */
 const LEAVE_MS = 200;
 
@@ -53,7 +55,7 @@ export class CaptionStrip {
 
 	render(now: number): void {
 		const s = this.plugin.settings;
-		const lanes = this.plugin.lanes.active(now);
+		const lanes = this.plugin.visibleLanes(now);
 		const recent = now - this.plugin.lanes.lastEventAt <= CAPTION_HIDE_MS;
 		const show = s.captions && lanes.length > 0 && (recent || s.captionPinned);
 		this.el.toggleClass('is-hidden', !show);
@@ -86,6 +88,16 @@ export class CaptionStrip {
 		}
 		this.moreEl.toggleClass('is-hidden', extra <= 0);
 		if (extra > 0) this.moreEl.setText(t('captionMore', { n: extra }));
+		this.avoidPanels();
+	}
+
+	/** Centre the strip in the width that open side panels leave free. Runs at most four times a second. */
+	private avoidPanels(): void {
+		const host = this.el.parentElement;
+		if (!host) return;
+		const panels = Array.from(host.querySelectorAll(PANELS), (p) => p.getBoundingClientRect());
+		const { left, right } = panels.length ? sideInsets(host.getBoundingClientRect(), this.el.getBoundingClientRect(), panels) : { left: 0, right: 0 };
+		this.el.setCssProps({ '--ap-left': `${left}px`, '--ap-right': `${right}px` });
 	}
 
 	/** Fade a chip out, then drop it. */

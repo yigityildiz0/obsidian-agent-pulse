@@ -1,6 +1,8 @@
 import { Component, Menu, setIcon } from 'obsidian';
-import { displayName, opParts, timeAgo } from '../agents';
+import { displayName, noteName, opParts, shortName, timeAgo } from '../agents';
 import type { PulseEvent } from '../bus';
+import type { Op } from '../protocol';
+import type { NoteStat } from '../stats';
 import { hash32 } from '../colors';
 import { DEMO_MS } from '../demo';
 import { prepareCanvas, type Surface } from '../effects/Animator';
@@ -37,6 +39,19 @@ export const STYLE_KEYS: Record<StyleName, StrKey> = {
 	minimal: 'styleMinimal',
 };
 
+/** What the agent is doing, readable without the text. */
+const OP_ICONS: Record<Op, string> = {
+	read: 'book-open',
+	write: 'pencil',
+	create: 'file-plus',
+	delete: 'trash-2',
+	rename: 'text-cursor-input',
+	search: 'search',
+	start: 'play',
+	stop: 'check',
+};
+const TOP_NOTES = 5;
+
 /** "reading " + note + "" as three reusable nodes, so updates only change text. */
 interface OpText {
 	before: Text;
@@ -46,6 +61,9 @@ interface OpText {
 
 interface Row extends OpText {
 	el: HTMLElement;
+	icon: HTMLElement;
+	line: HTMLElement;
+	path: string | null;
 	name: HTMLElement;
 	badge: HTMLElement;
 	readsEl: HTMLElement;
@@ -66,6 +84,13 @@ interface FeedSlot extends OpText {
 }
 
 interface Els {
+	filter: HTMLElement;
+	sum: HTMLElement;
+	sumRead: HTMLElement;
+	sumWritten: HTMLElement;
+	sumSearches: HTMLElement;
+	top: HTMLElement;
+	topSec: HTMLElement;
 	live: HTMLElement;
 	styleSel: HTMLSelectElement;
 	moreBtn: HTMLButtonElement;
@@ -161,12 +186,14 @@ export class Monitor extends Component implements Surface {
 	private faint = '';
 	private dragMoved = false;
 	private replayer: Replayer;
+	private filterKey = '';
+	private sumKey = '';
 	private unregisterSurface: (() => void) | null = null;
 
 	constructor(private readonly plugin: AgentPulsePlugin) {
 		super();
 		this.replayer = new Replayer(
-			() => this.plugin.bus.recent(),
+			() => this.events(),
 			(ev) => this.plugin.bus.replay(ev),
 			// Replay steps every 50 ms; route through the plugin's 4 Hz UI throttle.
 			() => this.plugin.scheduleUi(),
@@ -175,6 +202,13 @@ export class Monitor extends Component implements Surface {
 
 	get isOpen(): boolean {
 		return !!this.root;
+	}
+
+	/** Buffered events that pass the agent filter. */
+	private events(ms?: number): PulseEvent[] {
+		const all = this.plugin.bus.recent(ms);
+		const focus = this.plugin.focus;
+		return focus === null ? all : all.filter((e) => e.agent === focus);
 	}
 
 	private get details(): boolean {
@@ -187,6 +221,8 @@ export class Monitor extends Component implements Surface {
 	}
 
 	show(): void {
+		// The pop-out window that held the monitor may have been closed.
+		if (this.root && !this.root.isConnected) this.teardown();
 		if (this.root) {
 			this.setCollapsed(false);
 			return;
@@ -235,6 +271,10 @@ export class Monitor extends Component implements Surface {
 		this.miniKey = '';
 		this.miniDirty = true;
 		this.miniBg = null;
+		this.filterKey = '';
+		this.sumKey = '';
+		this.demoWasRunning = null;
+		this.demoPct = '';
 	}
 
 	private build(): void {
@@ -258,6 +298,17 @@ export class Monitor extends Component implements Surface {
 		iconButton(controls, 'x', t('close'), () => this.close());
 
 		const body = root.createDiv({ cls: 'ap-mon-body' });
+		const sum = body.createDiv({ cls: 'ap-sum', attr: { role: 'group', 'aria-label': t('session') } });
+		const cell = (key: StrKey): HTMLElement => {
+			const c = sum.createDiv({ cls: 'ap-sum-cell', attr: { title: t(key) } });
+			const n = c.createDiv({ cls: 'ap-sum-n', text: '0' });
+			c.createDiv({ cls: 'ap-sum-label', text: t(key) });
+			return n;
+		};
+		const sumRead = cell('sumRead');
+		const sumWritten = cell('sumWritten');
+		const sumSearches = cell('sumSearches');
+		const filter = body.createDiv({ cls: 'ap-filter is-hidden', attr: { role: 'group', 'aria-label': t('agents') } });
 		const lanes = body.createDiv({ cls: 'ap-lanes', attr: { role: 'list', 'aria-label': t('agents') } });
 		const lanesMore = body.createDiv({ cls: 'ap-lanes-more' });
 		const empty = body.createDiv({ cls: 'ap-empty' });
@@ -265,11 +316,16 @@ export class Monitor extends Component implements Surface {
 		empty.createSpan({ cls: 'ap-empty-text', text: t('emptyTitle') });
 		const demoLink = empty.createEl('button', { cls: 'ap-link', text: t('startDemo') });
 		demoLink.addEventListener('click', () => this.plugin.toggleDemo());
+		const connect = empty.createEl('button', { cls: 'ap-link ap-link-quiet', text: t('secConnect') });
+		connect.addEventListener('click', () => this.plugin.openSettings());
 
 		const details = body.createDiv({ cls: 'ap-details' });
 		const miniSec = details.createDiv({ cls: 'ap-mon-section' });
 		miniSec.createDiv({ cls: 'ap-mon-heading', text: t('miniMap') });
 		const mini = miniSec.createEl('canvas', { cls: 'ap-mini', attr: { role: 'img', 'aria-label': t('miniMap') } });
+		const topSec = details.createDiv({ cls: 'ap-mon-section' });
+		topSec.createDiv({ cls: 'ap-mon-heading', text: t('topNotes') });
+		const top = topSec.createDiv({ cls: 'ap-top', attr: { role: 'list' } });
 		const feedSec = details.createDiv({ cls: 'ap-mon-section' });
 		feedSec.createDiv({ cls: 'ap-mon-heading', text: t('recentEvents') });
 		const feed = feedSec.createDiv({ cls: 'ap-feed', attr: { role: 'list' } });
@@ -319,7 +375,7 @@ export class Monitor extends Component implements Surface {
 		const pillText = pill.createSpan({ cls: 'ap-pill-text' });
 		const resize = root.createDiv({ cls: 'ap-mon-resize', attr: { role: 'separator', tabindex: '0', 'aria-label': t('resizeTip'), title: t('resizeTip') } });
 
-		this.els = { live, styleSel, moreBtn, lanes, lanesMore, empty, demoLink, demo, demoText, demoTime, demoFill, demoMain, demoMainLabel, demoClose, mini, feed, detailsBtn, playBtn, scrub, speedSel, when, pill, pillDot, pillText, resize };
+		this.els = { filter, sum, sumRead, sumWritten, sumSearches, top, topSec, live, styleSel, moreBtn, lanes, lanesMore, empty, demoLink, demo, demoText, demoTime, demoFill, demoMain, demoMainLabel, demoClose, mini, feed, detailsBtn, playBtn, scrub, speedSel, when, pill, pillDot, pillText, resize };
 
 		session.registerDomEvent(header, 'pointerdown', (e) => this.startDrag(e, header));
 		session.registerDomEvent(pill, 'pointerdown', (e) => this.startDrag(e, pill));
@@ -372,6 +428,7 @@ export class Monitor extends Component implements Surface {
 		const menu = new Menu();
 		menu.addItem((i) => i.setTitle(paused ? t('resume') : t('pause')).setIcon(paused ? 'play' : 'pause').onClick(() => p.togglePause()));
 		menu.addItem((i) => i.setTitle(t('blurOn')).setIcon('eye-off').setChecked(s.blurNames).onClick(() => p.setBlur(!s.blurNames)));
+		menu.addItem((i) => i.setTitle(t('copySummary')).setIcon('clipboard-list').onClick(() => void p.copySummary()));
 		menu.addItem((i) => i.setTitle(t('details')).setIcon('panel-bottom-open').setChecked(s.monitor.details).onClick(() => this.setDetails(!this.details)));
 		menu.addSeparator();
 		if (p.demo.running) menu.addItem((i) => i.setTitle(t('stopDemo')).setIcon('square').onClick(() => p.demo.stop()));
@@ -527,16 +584,84 @@ export class Monitor extends Component implements Surface {
 		root.toggleClass('ap-blur-names', s.blurNames);
 		root.toggleClass('ap-reduce-motion', p.motionReduced);
 		root.toggleClass('has-details', s.monitor.details);
+		root.toggleClass('is-compact', s.density === 'compact');
 		els.detailsBtn.setAttr('aria-expanded', String(s.monitor.details));
 		if (s.monitor.collapsed) return;
 
 		this.updateDemo();
-		this.renderLanes(p.lanes.active(now, LANE_WINDOW_MS), now);
+		this.renderFilter(now);
+		this.renderSummary();
+		this.renderLanes(p.visibleLanes(now, LANE_WINDOW_MS), now);
 		this.updateReplay();
 		if (!s.monitor.details) return;
 		this.renderFeed(now);
 		this.updateMiniNodes();
 		this.drawMini(now);
+	}
+
+	/** One button per agent seen lately; only when there is something to choose. */
+	private renderFilter(now: number): void {
+		const els = this.els;
+		if (!els) return;
+		const p = this.plugin;
+		const colors = new Map<string, string>();
+		for (const l of p.lanes.active(now, LANE_WINDOW_MS)) if (!l.sub || !colors.has(l.agent)) colors.set(l.agent, p.colorFor(l.agent));
+		if (p.focus !== null && !colors.has(p.focus)) colors.set(p.focus, p.colorFor(p.focus));
+		const names = [...colors.keys()].sort();
+		const on = names.length > 1 || p.focus !== null;
+		els.filter.toggleClass('is-hidden', !on);
+		const key = on ? `${p.focus ?? ''}|${names.map((n) => n + (colors.get(n) ?? '')).join(',')}` : '';
+		if (key === this.filterKey) return;
+		this.filterKey = key;
+		const active = els.filter.doc.activeElement;
+		const refocus = active instanceof HTMLElement && els.filter.contains(active) ? (active.dataset.agent ?? '') : null;
+		els.filter.empty();
+		if (!on) return;
+		const add = (agent: string | null, text: string, tip: string) => {
+			const pressed = p.focus === agent;
+			const b = els.filter.createEl('button', { cls: 'ap-filter-btn', attr: { 'aria-pressed': String(pressed), title: tip, 'data-agent': agent ?? '' } });
+			if (agent !== null) {
+				b.setCssProps({ '--ap-color': colors.get(agent) ?? '' });
+				b.createSpan({ cls: 'ap-dot', attr: { 'aria-hidden': 'true' } });
+			}
+			b.createSpan({ cls: 'ap-filter-text', text });
+			b.addEventListener('click', () => p.setFocus(pressed ? null : agent));
+			if (refocus === (agent ?? '')) b.focus();
+		};
+		add(null, t('filterAll'), t('filterAll'));
+		for (const n of names) add(n, shortName(n), t('filterTip', { agent: displayName(n) }));
+	}
+
+	private renderSummary(): void {
+		const els = this.els;
+		if (!els) return;
+		const p = this.plugin;
+		const s = p.settings;
+		const key = `${p.demoShown ? 1 : 0}|${p.stats.version}|${p.focus ?? ''}|${s.monitor.details ? 1 : 0}`;
+		if (key === this.sumKey) return;
+		this.sumKey = key;
+		const sum = p.stats.summary(p.focus, TOP_NOTES);
+		els.sum.toggleClass('is-hidden', !p.stats.names.length);
+		setTextIfChanged(els.sumRead, String(sum.read));
+		setTextIfChanged(els.sumWritten, String(sum.written));
+		setTextIfChanged(els.sumSearches, String(sum.searches));
+		els.topSec.toggleClass('is-hidden', !sum.top.length);
+		if (!s.monitor.details) return;
+		els.top.empty();
+		const max = sum.top[0] ? sum.top[0].reads + sum.top[0].writes : 1;
+		for (const n of sum.top) this.topRow(els.top, n, max);
+	}
+
+	private topRow(parent: HTMLElement, n: NoteStat, max: number): void {
+		const total = n.reads + n.writes;
+		const tip = `${t('readsTip', { n: n.reads })}, ${t('writesTip', { n: n.writes })}`;
+		const row = parent.createDiv({ cls: 'ap-top-item', attr: { role: 'listitem' } });
+		const b = row.createEl('button', { cls: 'ap-top-btn', attr: { title: tip } });
+		b.setCssProps({ '--ap-p': `${Math.round((total / max) * 100)}%`, '--ap-w': `${Math.round((n.writes / total) * 100)}%` });
+		b.createSpan({ cls: 'ap-note ap-top-name', text: noteName(n.path) });
+		b.createSpan({ cls: 'ap-top-n', text: String(total) });
+		b.createSpan({ cls: 'ap-top-bar', attr: { 'aria-hidden': 'true' } });
+		b.addEventListener('click', () => this.plugin.openNote(n.path));
 	}
 
 	private demoMainIcon: HTMLElement | null = null;
@@ -617,7 +742,7 @@ export class Monitor extends Component implements Surface {
 
 	private createRow(lane: string): Row {
 		const el = createDiv({ cls: 'ap-lane', attr: { role: 'listitem' } });
-		el.createSpan({ cls: 'ap-dot', attr: { 'aria-hidden': 'true' } });
+		const icon = el.createSpan({ cls: 'ap-op', attr: { 'aria-hidden': 'true' } });
 		const head = el.createDiv({ cls: 'ap-lane-head' });
 		const name = head.createSpan({ cls: 'ap-lane-name' });
 		const badge = head.createSpan({ cls: 'ap-badge' });
@@ -629,12 +754,15 @@ export class Monitor extends Component implements Surface {
 		};
 		const [readsEl, reads] = count('eye');
 		const [writesEl, writes] = count('pencil');
-		const act = el.createSpan({ cls: 'ap-activity', attr: { 'aria-hidden': 'true' } });
-		for (let i = 0; i < 3; i++) act.createSpan();
-		const noteEl = el.createDiv({ cls: 'ap-lane-note' });
+		const noteEl = el.createEl('button', { cls: 'ap-lane-note' });
 		const op = opText(noteEl);
 		const spark = el.createEl('canvas', { cls: 'ap-spark', attr: { role: 'img', 'aria-label': t('sparkTip'), title: t('sparkTip') } });
-		const row: Row = { el, name, badge, readsEl, reads, writesEl, writes, ...op, spark, sig: '' };
+		const act = el.createSpan({ cls: 'ap-activity', attr: { 'aria-hidden': 'true' } });
+		for (let i = 0; i < 3; i++) act.createSpan();
+		const row: Row = { el, icon, line: noteEl, path: null, name, badge, readsEl, reads, writesEl, writes, ...op, spark, sig: '' };
+		noteEl.addEventListener('click', () => {
+			if (row.path) this.plugin.openNote(row.path);
+		});
 		this.rows.set(lane, row);
 		return row;
 	}
@@ -645,6 +773,13 @@ export class Monitor extends Component implements Surface {
 		if (sig === row.sig) return;
 		row.sig = sig;
 		row.el.setCssProps({ '--ap-color': lane.color });
+		row.path = lane.path ?? null;
+		row.line.tabIndex = lane.path ? 0 : -1;
+		row.el.toggleClass('is-write', lane.op === 'write' || lane.op === 'create' || lane.op === 'rename' || lane.op === 'delete');
+		if (row.icon.dataset.icon !== lane.op) {
+			row.icon.dataset.icon = lane.op;
+			setIcon(row.icon, OP_ICONS[lane.op]);
+		}
 		row.name.setText(lane.sub ? displayName(lane.agent) : lane.label);
 		row.name.setAttr('title', lane.label);
 		const badge = lane.sub ? (lane.subType ?? t('subagent')) : '';
@@ -661,7 +796,7 @@ export class Monitor extends Component implements Surface {
 			el.setAttr('aria-label', t(tip, { n }));
 		}
 		const full = setOpText(row, lane.op, lane.path);
-		row.note.parentElement?.setAttr('title', blur ? row.before.data.trim() : full);
+		row.line.setAttr('title', blur ? row.before.data.trim() : full);
 	}
 
 	private drawSpark(canvas: HTMLCanvasElement, lane: LaneState, now: number): void {
@@ -690,7 +825,7 @@ export class Monitor extends Component implements Surface {
 	private renderFeed(now: number): void {
 		const els = this.els;
 		if (!els) return;
-		const evs = this.plugin.bus.recent().slice(-FEED_SIZE).reverse();
+		const evs = this.events().slice(-FEED_SIZE).reverse();
 		const blur = this.plugin.settings.blurNames;
 		evs.forEach((ev, i) => {
 			const slot = this.slots[i] ?? this.createSlot(els.feed);
@@ -757,7 +892,7 @@ export class Monitor extends Component implements Surface {
 	// --- mini map (Surface) ---
 
 	private updateMiniNodes(): void {
-		const recent = this.plugin.bus.recent(5 * 60_000);
+		const recent = this.events(5 * 60_000);
 		const seen = new Set<string>();
 		const nodes: string[] = [];
 		for (let i = recent.length - 1; i >= 0 && nodes.length < MINI_NODES; i--) {
@@ -831,7 +966,7 @@ export class Monitor extends Component implements Surface {
 		return bg;
 	}
 
-	private drawMini(now: number): boolean {
+	private drawMini(now: number): boolean | 'slow' {
 		const canvas = this.els?.mini;
 		const w = this.miniW;
 		const h = this.miniH;
@@ -843,10 +978,10 @@ export class Monitor extends Component implements Surface {
 		ctx.drawImage(bg, 0, 0, w, h);
 		const scene = this.plugin.scene;
 		drawScene(ctx, scene, this.miniProject, now, { unit: 0.6, caps });
-		return scene.alive(now);
+		return scene.moving(now) || (scene.alive(now) && 'slow');
 	}
 
-	draw(now: number): boolean {
+	draw(now: number): boolean | 'slow' {
 		return this.drawMini(now);
 	}
 }

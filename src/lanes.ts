@@ -87,7 +87,12 @@ export class LaneTracker {
 	}
 
 	prune(now: number): void {
-		for (const [k, s] of this.lanes) if (now - s.lastTs > FORGET_MS) this.lanes.delete(k);
+		// The clock was set back: without this a lane would look active until time catches up.
+		if (this.lastEventAt > now + 1000) this.lastEventAt = now;
+		for (const [k, s] of this.lanes) {
+			if (s.lastTs > now + 1000) s.lastTs = now;
+			if (now - s.lastTs > FORGET_MS) this.lanes.delete(k);
+		}
 	}
 
 	/** Re-colour after a theme or palette change. */

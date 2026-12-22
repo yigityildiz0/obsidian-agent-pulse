@@ -12,6 +12,9 @@ export const AGENT_COLORS: Record<string, string> = {
 	opencode: '#F59E0B',
 	crush: '#FF5FA2',
 	droid: '#22D3EE',
+	chatgpt: '#3FBF9B',
+	ollama: '#C084FC',
+	lmstudio: '#F472B6',
 	human: '#A3A3A3',
 };
 
@@ -20,6 +23,10 @@ const CB_PALETTE = ['#E69F00', '#56B4E9', '#009E73', '#F0E442', '#0072B2', '#D55
 const CB_ORDER = ['claude', 'kimi', 'codex', 'cursor', 'antigravity', 'qwen', 'gemini', 'human'];
 
 export const MIN_CONTRAST = 3;
+
+export function own<T>(o: Record<string, T>, k: string): T | undefined {
+	return Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined;
+}
 
 export function hash32(s: string): number {
 	let h = 2166136261;
@@ -42,12 +49,15 @@ export function parseHex(hex: string): RGB | null {
 	return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-/** Parse `#hex` or `rgb()/rgba()` (as returned by getComputedStyle). */
+/** Parse `#hex`, `rgb()/rgba()` or `color(srgb …)` (what getComputedStyle returns for color-mix themes). */
 export function parseCssColor(css: string): RGB | null {
 	const hex = parseHex(css);
 	if (hex) return hex;
 	const m = /rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(css);
-	if (!m) return null;
+	if (!m) {
+		const c = /color\(srgb\s+([\d.e-]+)\s+([\d.e-]+)\s+([\d.e-]+)/i.exec(css);
+		return c ? [Number(c[1]) * 255, Number(c[2]) * 255, Number(c[3]) * 255] : null;
+	}
 	return [Number(m[1]), Number(m[2]), Number(m[3])];
 }
 
@@ -120,7 +130,8 @@ export function baseColor(agent: string, colorBlind = false): string {
 		const i = CB_ORDER.indexOf(agent);
 		return CB_PALETTE[i >= 0 ? i : hash32(agent) % CB_PALETTE.length] ?? '#999999';
 	}
-	const known = AGENT_COLORS[agent];
+	// Agent names come from the log: "constructor" must not find Object.prototype members.
+	const known = own(AGENT_COLORS, agent);
 	if (known) return known;
 	return toHex(hslToRgb([hash32(agent) % 360, 65, 58]));
 }
@@ -136,7 +147,7 @@ export interface ColorOptions {
  * by a hash of the sub id, so a family reads as one colour with shades.
  */
 export function colorFor(agent: string, sub: string | undefined, opts: ColorOptions): string {
-	const override = opts.overrides?.[agent];
+	const override = opts.overrides && own(opts.overrides, agent);
 	let hex = override && parseHex(override) ? override : baseColor(agent, opts.colorBlind);
 	if (sub) {
 		const rgb = parseHex(hex) ?? [153, 153, 153];

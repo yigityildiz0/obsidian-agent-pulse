@@ -33,6 +33,13 @@ jobs:
         with:
           subject-path: 'dist/main.js, dist/manifest.json, dist/styles.css'
 
+      # UPDATE.md travels with the plugin files; BRAT and the community list still read the three loose assets.
+      - name: Package plugin zip
+        run: |
+          mkdir agent-pulse
+          cp dist/main.js dist/manifest.json dist/styles.css UPDATE.md agent-pulse/
+          zip -r agent-pulse.zip agent-pulse
+
       - name: Create release with plugin assets
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -41,4 +48,4 @@ jobs:
           gh release create "$tag" \
             --title "$tag" \
             --generate-notes \
-            dist/main.js dist/manifest.json dist/styles.css
+            dist/main.js dist/manifest.json dist/styles.css agent-pulse.zip

@@ -19,6 +19,8 @@ export const LINK_WINDOW_MS = 15_000;
 export const BUFFER_MS = 15 * 60_000;
 export const BUFFER_MAX = 5000;
 export const SUPPRESS_MS = 2500;
+const FUTURE_MS = 120_000;
+const MAX_WALKERS = 512;
 
 export const WRITE_OPS: ReadonlySet<Op> = new Set<Op>(['write', 'create', 'delete', 'rename']);
 
@@ -59,14 +61,20 @@ export class RingBuffer<T extends { ts: number }> {
 		const cutoff = now - this.maxAgeMs;
 		while (this.count > 0) {
 			const first = this.items[this.head];
-			if (first && first.ts >= cutoff) break;
+			// The clock was set back: an entry from the "future" would block ageing until time catches up.
+			if (first && first.ts >= cutoff && first.ts <= now + FUTURE_MS) break;
 			this.items[this.head] = undefined;
 			this.head = (this.head + 1) % this.maxCount;
 			this.count--;
 		}
 	}
 
-	/** Oldest first. */
+	/** Newest item, or undefined when empty. */
+	last(): T | undefined {
+		return this.count ? this.items[(this.head + this.count - 1) % this.maxCount] : undefined;
+	}
+
+	/** In arrival order. */
 	toArray(): T[] {
 		const out: T[] = [];
 		for (let i = 0; i < this.count; i++) {
@@ -121,6 +129,9 @@ export class PulseBus {
 	private listeners = new Set<(ev: PulseEvent) => void>();
 	private lanePrev = new Map<string, { path: string; ts: number }>();
 	private nextId = 1;
+	/** `recent()` result for the whole buffer, reused until the next event. */
+	private sorted: PulseEvent[] | null = null;
+	private sortedAt = 0;
 	paused = false;
 
 	constructor(private readonly deps: BusDeps) {}
@@ -128,15 +139,22 @@ export class PulseBus {
 	ingest(e: ProtocolEvent, meta: IngestMeta = {}): PulseEvent | null {
 		if (this.paused && !meta.history) return null;
 		const lane = laneOf(e.agent, e.sub);
+		// Two sessions of the same agent share a lane but not a path: trails never jump between them.
+		const walker = `${lane}\u0000${e.session ?? ''}`;
 		let linkedToPrev = false;
 		let prev: string | undefined;
 		if (e.path && !meta.history) {
-			const p = this.lanePrev.get(lane);
+			const p = this.lanePrev.get(walker);
 			if (p && p.path !== e.path && e.ts - p.ts <= LINK_WINDOW_MS && e.ts >= p.ts - 1000) {
 				prev = p.path;
 				linkedToPrev = isLinked(this.deps.links(), p.path, e.path);
 			}
-			this.lanePrev.set(lane, { path: e.path, ts: e.ts });
+			this.lanePrev.delete(walker);
+			this.lanePrev.set(walker, { path: e.path, ts: e.ts });
+			if (this.lanePrev.size > MAX_WALKERS) for (const k of this.lanePrev.keys()) {
+				this.lanePrev.delete(k);
+				break;
+			}
 			if (e.agent !== 'human') this.agentPaths.mark(e.path, this.deps.now());
 		}
 		const ev: PulseEvent = {
@@ -149,6 +167,7 @@ export class PulseBus {
 		};
 		if (prev) ev.prev = prev;
 		this.ring.push(ev, this.deps.now());
+		this.sorted = null;
 		if (!meta.history) this.emit(ev);
 		return ev;
 	}
@@ -181,13 +200,34 @@ export class PulseBus {
 	/** Newest last. */
 	recent(ms = BUFFER_MS): PulseEvent[] {
 		const now = this.deps.now();
-		this.ring.prune(now);
+		// The monitor asks several times per refresh; ageing within one second does not matter.
+		if (!this.sorted || Math.abs(now - this.sortedAt) > 1000) {
+			this.ring.prune(now);
+			const all = this.ring.toArray();
+			// Writers race, so a line may arrive after a newer one. Replay needs event-time order.
+			for (let i = 1; i < all.length; i++) {
+				if ((all[i] as PulseEvent).ts < (all[i - 1] as PulseEvent).ts) {
+					all.sort((a, b) => a.ts - b.ts || a.id - b.id);
+					break;
+				}
+			}
+			this.sorted = all;
+			this.sortedAt = now;
+		}
 		const cutoff = now - ms;
-		return this.ring.toArray().filter((e) => e.ts >= cutoff);
+		const all = this.sorted;
+		const from = all.findIndex((e) => e.ts >= cutoff);
+		return from < 0 ? [] : all.slice(from);
+	}
+
+	/** Theme or palette changed: buffered events take the new colours too. */
+	recolor(): void {
+		for (const e of this.ring.toArray()) e.color = this.deps.colorFor(e.agent, e.sub);
 	}
 
 	clear(): void {
 		this.ring.clear();
+		this.sorted = null;
 		this.lanePrev.clear();
 	}
 }

@@ -103,11 +103,12 @@ export class Demo {
 		this.timers.add(id);
 	}
 
-	stop(): void {
+	/** `silent`: the plugin is unloading, so no notice and no refresh. */
+	stop(silent = false): void {
 		if (!this.running) return;
 		this.running = false;
 		for (const id of this.timers) window.clearTimeout(id);
 		this.timers.clear();
-		this.onEnd();
+		if (!silent) this.onEnd();
 	}
 }
