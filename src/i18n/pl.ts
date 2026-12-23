@@ -223,4 +223,10 @@ export const PL: Dict = {
 	dur7d: '7 dni',
 	dur30d: '30 dni',
 	durAll: 'Wszystkie',
+	retentionProfileTitle: 'Profil przechowywania logów',
+	retentionProfileDesc: 'Wybierz gotowy limit czasu i rozmiaru albo Własny dla dokładnych wartości.',
+	retentionProfileLight: 'Lekki (24 godz. / 1 MB)',
+	retentionProfileBalanced: 'Zbalansowany (7 dni / 2 MB) · Zalecany',
+	retentionProfileExtended: 'Rozszerzony (30 dni / 5 MB)',
+	retentionProfileCustom: 'Własny',
 };

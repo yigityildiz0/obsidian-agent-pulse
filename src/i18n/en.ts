@@ -222,4 +222,10 @@ export const EN = {
 	dur7d: '7 days',
 	dur30d: '30 days',
 	durAll: 'All',
+	retentionProfileTitle: 'Log retention profile',
+	retentionProfileDesc: 'Choose a ready-made time and disk cap, or Custom for exact values.',
+	retentionProfileLight: 'Light (24 hours / 1 MB)',
+	retentionProfileBalanced: 'Balanced (7 days / 2 MB) · Recommended',
+	retentionProfileExtended: 'Extended (30 days / 5 MB)',
+	retentionProfileCustom: 'Custom',
 };

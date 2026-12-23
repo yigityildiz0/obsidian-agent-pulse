@@ -25,6 +25,19 @@ export const MAX_LOG_BYTES_OPTIONS: readonly number[] = [
 	10 * 1024 * 1024,
 	25 * 1024 * 1024,
 ];
+export type RetentionProfile = 'light' | 'balanced' | 'extended' | 'custom';
+export const RETENTION_PROFILES: Record<Exclude<RetentionProfile, 'custom'>, { retentionHours: number; maxLogBytes: number }> = {
+	light: { retentionHours: 24, maxLogBytes: 1024 * 1024 },
+	balanced: { retentionHours: 168, maxLogBytes: 2 * 1024 * 1024 },
+	extended: { retentionHours: 720, maxLogBytes: 5 * 1024 * 1024 },
+};
+export function detectRetentionProfile(retentionHours: number, maxLogBytes: number): RetentionProfile {
+	for (const key of ['light', 'balanced', 'extended'] as const) {
+		const p = RETENTION_PROFILES[key];
+		if (p.retentionHours === retentionHours && p.maxLogBytes === maxLogBytes) return key;
+	}
+	return 'custom';
+}
 export const MULTI_WARN_OPTIONS: readonly number[] = [0, 2, 3, 4, 5];
 
 export interface PulseSettings {

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { formatBytes, measureLogStorage, pruneLogs, readHistoryEvents } from '../src/storage';
-import { mergeSettings, DEFAULTS } from '../src/settings';
+import { mergeSettings, DEFAULTS, RETENTION_PROFILES, detectRetentionProfile } from '../src/settings';
 import { globToRegExp } from '../src/protocol';
 
 describe('storage helpers', () => {
@@ -70,5 +70,13 @@ describe('storage helpers', () => {
 		expect(bad.retentionHours).toBe(DEFAULTS.retentionHours);
 		expect(bad.maxLogBytes).toBe(DEFAULTS.maxLogBytes);
 		expect(bad.multiAgentWarnAt).toBe(12);
+	});
+
+	it('detects smart retention profiles cleanly', () => {
+		expect(detectRetentionProfile(RETENTION_PROFILES.light.retentionHours, RETENTION_PROFILES.light.maxLogBytes)).toBe('light');
+		expect(detectRetentionProfile(RETENTION_PROFILES.balanced.retentionHours, RETENTION_PROFILES.balanced.maxLogBytes)).toBe('balanced');
+		expect(detectRetentionProfile(RETENTION_PROFILES.extended.retentionHours, RETENTION_PROFILES.extended.maxLogBytes)).toBe('extended');
+		expect(detectRetentionProfile(168, 5 * 1024 * 1024)).toBe('custom');
+		expect(detectRetentionProfile(6, 1024 * 1024)).toBe('custom');
 	});
 });

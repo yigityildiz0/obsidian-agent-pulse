@@ -1,7 +1,7 @@
 {
 	"id": "agent-pulse",
 	"name": "Agent Pulse",
-	"version": "1.2.0",
+	"version": "1.2.1",
 	"minAppVersion": "1.8.7",
 	"description": "Watch AI agents read, write and search your vault live: per-provider trails, Live and searchable History tabs, retention caps with storage readout, multi-agent warnings, and replay. For Claude Code, Codex, Gemini, Antigravity and more.",
 	"author": "Yiğit Yıldız",

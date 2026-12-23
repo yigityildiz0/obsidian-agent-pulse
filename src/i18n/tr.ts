@@ -223,4 +223,10 @@ export const TR: Dict = {
 	dur7d: '7 gün',
 	dur30d: '30 gün',
 	durAll: 'Tümü',
+	retentionProfileTitle: 'Kayıt saklama profili',
+	retentionProfileDesc: 'Hazır bir süre ve boyut sınırı seç; tek tek ayarlamak için Özel’i kullan.',
+	retentionProfileLight: 'Hafif (24 saat / 1 MB)',
+	retentionProfileBalanced: 'Dengeli (7 gün / 2 MB) · Önerilen',
+	retentionProfileExtended: 'Geniş (30 gün / 5 MB)',
+	retentionProfileCustom: 'Özel',
 };

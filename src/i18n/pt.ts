@@ -223,4 +223,10 @@ export const PT: Dict = {
 	dur7d: '7 dias',
 	dur30d: '30 dias',
 	durAll: 'Tudo',
+	retentionProfileTitle: 'Perfil de retenção',
+	retentionProfileDesc: 'Escolha um limite pronto de tempo e tamanho, ou Personalizado.',
+	retentionProfileLight: 'Leve (24 horas / 1 MB)',
+	retentionProfileBalanced: 'Equilibrado (7 dias / 2 MB) · Recomendado',
+	retentionProfileExtended: 'Amplo (30 dias / 5 MB)',
+	retentionProfileCustom: 'Personalizado',
 };

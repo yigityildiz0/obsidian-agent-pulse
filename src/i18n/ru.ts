@@ -223,4 +223,10 @@ export const RU: Dict = {
 	dur7d: '7 дней',
 	dur30d: '30 дней',
 	durAll: 'Все',
+	retentionProfileTitle: 'Профиль хранения журнала',
+	retentionProfileDesc: 'Выберите готовый лимит срока и размера или «Свой» для точных значений.',
+	retentionProfileLight: 'Лёгкий (24 часа / 1 МБ)',
+	retentionProfileBalanced: 'Сбалансированный (7 дней / 2 МБ) · Рекомендуется',
+	retentionProfileExtended: 'Расширенный (30 дней / 5 МБ)',
+	retentionProfileCustom: 'Свой',
 };

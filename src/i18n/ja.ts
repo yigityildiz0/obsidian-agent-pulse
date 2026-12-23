@@ -223,4 +223,10 @@ export const JA: Dict = {
 	dur7d: '7 日',
 	dur30d: '30 日',
 	durAll: 'すべて',
+	retentionProfileTitle: 'ログ保持プロファイル',
+	retentionProfileDesc: '推奨の期間とサイズ上限を選ぶか、「カスタム」で個別に指定します。',
+	retentionProfileLight: '軽量（24時間 / 1 MB）',
+	retentionProfileBalanced: 'バランス（7日 / 2 MB）・推奨',
+	retentionProfileExtended: '拡張（30日 / 5 MB）',
+	retentionProfileCustom: 'カスタム',
 };

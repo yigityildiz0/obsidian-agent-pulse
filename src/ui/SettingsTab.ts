@@ -7,7 +7,7 @@ import { drawScene, familyShape, type Pt } from '../effects/draw';
 import { Scene, STYLES, type StyleName } from '../effects/Scene';
 import { QUALITY_PREFS, type QualityPref } from '../effects/quality';
 import { LANGS, t, type LangPref, type StrKey } from '../i18n';
-import { DEFAULTS, DENSITIES, MAX_LOG_BYTES_OPTIONS, MULTI_WARN_OPTIONS, RETENTION_OPTIONS, type Density } from '../settings';
+import { DEFAULTS, DENSITIES, MAX_LOG_BYTES_OPTIONS, MULTI_WARN_OPTIONS, RETENTION_OPTIONS, RETENTION_PROFILES, detectRetentionProfile, type Density, type RetentionProfile } from '../settings';
 import { formatBytes } from '../storage';
 import type AgentPulsePlugin from '../main';
 import { STYLE_KEYS } from './Monitor';
@@ -134,6 +134,7 @@ export class PulseSettingTab extends PluginSettingTab {
 	private preview: StylePreview | null = null;
 	private excludeTimer = 0;
 	private storageDescEl: HTMLElement | null = null;
+	private customRetentionOpen = false;
 
 	constructor(
 		app: App,
@@ -256,29 +257,71 @@ export class PulseSettingTab extends PluginSettingTab {
 			168: 'dur7d',
 			720: 'dur30d',
 		};
-		new Setting(containerEl)
-			.setName(t('retentionTitle'))
-			.setDesc(t('retentionDesc'))
+		const detectedProfile = detectRetentionProfile(s.retentionHours, s.maxLogBytes);
+		const activeProfile: RetentionProfile = this.customRetentionOpen ? 'custom' : detectedProfile;
+		const profileRow = new Setting(containerEl)
+			.setName(t('retentionProfileTitle'))
+			.setDesc(t('retentionProfileDesc'))
 			.addDropdown((d) => {
-				for (const h of RETENTION_OPTIONS) d.addOption(String(h), t(retLabels[h] ?? 'dur7d'));
-				d.setValue(RETENTION_OPTIONS.includes(s.retentionHours) ? String(s.retentionHours) : '168').onChange(async (v) => {
-					s.retentionHours = Number(v) || DEFAULTS.retentionHours;
+				d.addOption('light', t('retentionProfileLight'));
+				d.addOption('balanced', t('retentionProfileBalanced'));
+				d.addOption('extended', t('retentionProfileExtended'));
+				d.addOption('custom', t('retentionProfileCustom'));
+				d.setValue(activeProfile).onChange(async (v) => {
+					if (v === 'custom') {
+						this.customRetentionOpen = true;
+						this.render();
+						return;
+					}
+					const preset = RETENTION_PROFILES[v as Exclude<RetentionProfile, 'custom'>];
+					if (!preset) return;
+					this.customRetentionOpen = false;
+					s.retentionHours = preset.retentionHours;
+					s.maxLogBytes = preset.maxLogBytes;
 					await p.saveSettings();
 					await p.writeVaultConfig();
+					this.render();
 				});
 			});
-		new Setting(containerEl)
-			.setName(t('maxLogSizeTitle'))
-			.setDesc(t('maxLogSizeDesc'))
-			.addDropdown((d) => {
-				for (const b of MAX_LOG_BYTES_OPTIONS) d.addOption(String(b), formatBytes(b));
-				d.setValue(MAX_LOG_BYTES_OPTIONS.includes(s.maxLogBytes) ? String(s.maxLogBytes) : String(DEFAULTS.maxLogBytes)).onChange(async (v) => {
-					s.maxLogBytes = Number(v) || DEFAULTS.maxLogBytes;
+		profileRow.addExtraButton((b) =>
+			b
+				.setIcon('rotate-ccw')
+				.setTooltip(t('resetColor'))
+				.setDisabled(activeProfile === 'balanced' && !this.customRetentionOpen)
+				.onClick(async () => {
+					this.customRetentionOpen = false;
+					s.retentionHours = DEFAULTS.retentionHours;
+					s.maxLogBytes = DEFAULTS.maxLogBytes;
 					await p.saveSettings();
 					await p.writeVaultConfig();
-					void this.refreshStorage();
+					this.render();
+				}),
+		);
+		if (activeProfile === 'custom') {
+			new Setting(containerEl)
+				.setName(t('retentionTitle'))
+				.setDesc(t('retentionDesc'))
+				.addDropdown((d) => {
+					for (const h of RETENTION_OPTIONS) d.addOption(String(h), t(retLabels[h] ?? 'dur7d'));
+					d.setValue(RETENTION_OPTIONS.includes(s.retentionHours) ? String(s.retentionHours) : '168').onChange(async (v) => {
+						s.retentionHours = Number(v) || DEFAULTS.retentionHours;
+						await p.saveSettings();
+						await p.writeVaultConfig();
+					});
 				});
-			});
+			new Setting(containerEl)
+				.setName(t('maxLogSizeTitle'))
+				.setDesc(t('maxLogSizeDesc'))
+				.addDropdown((d) => {
+					for (const b of MAX_LOG_BYTES_OPTIONS) d.addOption(String(b), formatBytes(b));
+					d.setValue(MAX_LOG_BYTES_OPTIONS.includes(s.maxLogBytes) ? String(s.maxLogBytes) : String(DEFAULTS.maxLogBytes)).onChange(async (v) => {
+						s.maxLogBytes = Number(v) || DEFAULTS.maxLogBytes;
+						await p.saveSettings();
+						await p.writeVaultConfig();
+						void this.refreshStorage();
+					});
+				});
+		}
 		new Setting(containerEl)
 			.setName(t('multiWarnTitle'))
 			.setDesc(t('multiWarnDesc'))
@@ -521,6 +564,7 @@ export class PulseSettingTab extends PluginSettingTab {
 
 	hide(): void {
 		this.storageDescEl = null;
+		this.customRetentionOpen = false;
 		this.preview?.destroy();
 		this.preview = null;
 		window.clearTimeout(this.excludeTimer);

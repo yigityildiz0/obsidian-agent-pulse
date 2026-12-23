@@ -2,6 +2,12 @@
 
 All notable changes to this project are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin follows [Semantic Versioning](https://semver.org/). The command line tool is versioned separately and released with `cli-v*` tags.
 
+## [1.2.1] - 2026-12-23
+
+### Added
+
+- **Smart retention profile selector** in **Settings → Sources**: pick **Light (24 hours / 1 MB)**, **Balanced (7 days / 2 MB) · Recommended** (default), **Extended (30 days / 5 MB)**, or **Custom** (reveals fine-grained hours and MB dropdowns). Changes sync immediately to `.agent-pulse/config.json` for the Rust CLI.
+
 ## [1.2.0] - 2026-12-23
 
 ### Added

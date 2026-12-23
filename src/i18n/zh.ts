@@ -223,4 +223,10 @@ export const ZH: Dict = {
 	dur7d: '7 天',
 	dur30d: '30 天',
 	durAll: '全部',
+	retentionProfileTitle: '日志保留档位',
+	retentionProfileDesc: '选择预设的时间与体积上限，或选“自定义”单独调整。',
+	retentionProfileLight: '轻量（24 小时 / 1 MB）',
+	retentionProfileBalanced: '均衡（7 天 / 2 MB）· 推荐',
+	retentionProfileExtended: '扩展（30 天 / 5 MB）',
+	retentionProfileCustom: '自定义',
 };

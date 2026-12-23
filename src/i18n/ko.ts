@@ -223,4 +223,10 @@ export const KO: Dict = {
 	dur7d: '7일',
 	dur30d: '30일',
 	durAll: '전체',
+	retentionProfileTitle: '로그 보관 프로필',
+	retentionProfileDesc: '준비된 기간·용량 한도를 선택하거나 사용자 지정으로 세부 설정하세요.',
+	retentionProfileLight: '가볍게 (24시간 / 1 MB)',
+	retentionProfileBalanced: '균형 (7일 / 2 MB) · 권장',
+	retentionProfileExtended: '넉넉하게 (30일 / 5 MB)',
+	retentionProfileCustom: '사용자 지정',
 };

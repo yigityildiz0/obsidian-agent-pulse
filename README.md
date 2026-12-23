@@ -285,7 +285,7 @@ Facts for agents reading this repo:
 
 **Privacy and storage controls**
 - Pause or resume from the monitor or the command palette. Pausing also writes a `paused` flag that CLI writers honor.
-- **Log retention window** (default **7 days**; `15 min`–`30 days`) and **Maximum log size** (default **2 MB**; `512 KB`–`25 MB`) cap total disk usage across `events.jsonl` and `events.1.jsonl`, mirrored to `<vault>/.agent-pulse/config.json` for the Rust CLI.
+- **Log retention profile** (*Light* `24 hours / 1 MB`, *Balanced* `7 days / 2 MB` recommended default, *Extended* `30 days / 5 MB`, or *Custom* for exact **Log retention window** and **Maximum log size**) caps total disk usage across `events.jsonl` and `events.1.jsonl`, mirrored to `<vault>/.agent-pulse/config.json` for the Rust CLI.
 - **Storage & cleanup:** live `B`/`KB`/`MB`/`GB` usage readout, **Trim old logs** (atomic prune) and two-click **Clear event log**.
 - Excluded paths (one glob per line, for example `Private/**`) apply in the plugin and are mirrored to `<vault>/.agent-pulse/config.json` for the CLI.
 - **Blur note names** for screenshots and screen sharing.
@@ -308,7 +308,7 @@ Options in **Settings → Agent Pulse** are grouped in workflow order:
 | Section | Options |
 |---|---|
 | **Language** | Auto (follows Obsidian) or one of 12 languages |
-| **Sources** | Enable live tracking, show your own vault edits, legacy Cortex log, recording-behavior note, **Log retention window**, **Maximum log size**, **Multiple-agent warning** |
+| **Sources** | Enable live tracking, show your own vault edits, legacy Cortex log, recording-behavior note, **Log retention profile** (*Light* / *Balanced* / *Extended* / *Custom*), **Multiple-agent warning** |
 | **Storage & cleanup** | Live disk usage readout (`B`/`KB`/`MB`/`GB` vs cap), **Trim old logs**, two-click **Clear event log** |
 | **Look** | Six effect styles with live preview and shape legend, **Recent path**, duration, intensity, simultaneous lanes, quality tier, reduce motion |
 | **Monitor and captions** | Row spacing (*Comfortable* / *Compact*), caption strip, status bar item |
@@ -772,7 +772,7 @@ Bu depoyu okuyan ajanlar için kısa bilgiler:
 
 **Gizlilik ve depolama denetimleri**
 - Monitörden ya da komut paletinden duraklat ve sürdür. Duraklatma, CLI yazıcılarının da uyduğu bir `paused` bayrağı yazar.
-- **Kayıt saklama süresi** (varsayılan **7 gün**; `15 dk`–`30 gün`) ve **En fazla kayıt boyutu** (varsayılan **2 MB**; `512 KB`–`25 MB`), `events.jsonl` ve `events.1.jsonl` toplamını sınırlar; Rust CLI için `<kasa>/.agent-pulse/config.json` dosyasına yansıtılır.
+- **Kayıt saklama profili** (*Hafif* `24 saat / 1 MB`, *Dengeli* `7 gün / 2 MB` önerilen varsayılan, *Geniş* `30 gün / 5 MB` ya da ince ayar için *Özel*), `events.jsonl` ve `events.1.jsonl` toplamını sınırlar; Rust CLI için `<kasa>/.agent-pulse/config.json` dosyasına yansıtılır.
 - **Depolama ve temizlik:** canlı `B`/`KB`/`MB`/`GB` kullanım göstergesi, **Sıkıştır** (eski ve sınırı aşan satırları atomik temizler) ve iki tıkla **Olay günlüğünü temizle**.
 - Hariç tutulan yollar (satır başına bir glob, örneğin `Private/**`) eklentide uygulanır ve CLI için `<kasa>/.agent-pulse/config.json` dosyasına yansıtılır.
 - Ekran görüntüsü ve ekran paylaşımı için **Not adlarını bulanıklaştır**.
@@ -795,7 +795,7 @@ Bu depoyu okuyan ajanlar için kısa bilgiler:
 | Bölüm | Seçenekler |
 |---|---|
 | **Dil** | Otomatik (Obsidian'ı izler) ya da 12 dilden biri |
-| **Kaynaklar** | Canlı izlemeyi aç, kendi kasa değişikliklerini göster, eski Cortex günlüğü, kayıt davranışı notu, **Kayıt saklama süresi**, **En fazla kayıt boyutu**, **Çoklu uygulama uyarısı** |
+| **Kaynaklar** | Canlı izlemeyi aç, kendi kasa değişikliklerini göster, eski Cortex günlüğü, kayıt davranışı notu, **Kayıt saklama profili** (*Hafif* / *Dengeli* / *Geniş* / *Özel*), **Çoklu uygulama uyarısı** |
 | **Depolama ve temizlik** | Canlı disk kullanım göstergesi (`B`/`KB`/`MB`/`GB` ve üst sınır), **Sıkıştır**, iki tıkla **Olay günlüğünü temizle** |
 | **Görünüm** | Canlı önizlemeli 6 efekt stili ve şekil göstergesi, **Son yol**, süre, yoğunluk, eş zamanlı kulvar, kalite kademesi, hareketi azalt |
 | **Monitör ve alt yazılar** | Satır aralığı (*Rahat* / *Sıkı*), alt yazı şeridi, durum çubuğu öğesi |

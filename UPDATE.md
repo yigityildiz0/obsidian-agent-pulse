@@ -7,7 +7,7 @@
 {
   "name": "Agent Pulse", "type": "obsidian-plugin", "plugin_id": "agent-pulse",
   "repository": "https://github.com/yigityildiz0/obsidian-agent-pulse",
-  "version": "1.2.0", "tag": "1.2.0",
+  "version": "1.2.1", "tag": "1.2.1",
   "latest_release_api": "https://api.github.com/repos/yigityildiz0/obsidian-agent-pulse/releases/latest",
   "packages": ["main.js", "manifest.json", "styles.css"], "checksums": null,
   "changelog": "https://github.com/yigityildiz0/obsidian-agent-pulse/blob/HEAD/CHANGELOG.md"
