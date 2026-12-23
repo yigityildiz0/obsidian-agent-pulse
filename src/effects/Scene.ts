@@ -97,6 +97,8 @@ export class Scene {
 	private heatArr: HeatCell[] = [];
 	private setArr: SetPoint[][] = [];
 	private arrDirty = false;
+	/** Scratch map reused across lane-cap checks (zero allocation per event). */
+	private laneLast = new Map<string, number>();
 	/** Slots in use, set by the quality tier (<= MAX_PARTICLES). */
 	private cap = MAX_PARTICLES;
 
@@ -227,9 +229,14 @@ export class Scene {
 	 * than places that would swap lanes on every event, so swaps are rationed: false = show a small mark only.
 	 */
 	private enforceLaneCap(lane: string, now: number): boolean {
-		const last = new Map<string, number>();
-		for (const fx of this.pool) {
-			if (!fx.minor && isLive(fx, now)) last.set(fx.lane, Math.max(last.get(fx.lane) ?? 0, fx.t0));
+		const last = this.laneLast;
+		last.clear();
+		for (let i = 0; i < this.cap; i++) {
+			const fx = this.pool[i] as Fx;
+			if (!fx.minor && isLive(fx, now)) {
+				const prev = last.get(fx.lane);
+				if (prev === undefined || fx.t0 > prev) last.set(fx.lane, fx.t0);
+			}
 		}
 		if (last.has(lane) || last.size < this.opts.maxLanes) return true;
 		if (!within(this.evictFrom, 1000, now)) {

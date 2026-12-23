@@ -163,6 +163,10 @@ pub fn resolve(raw: &str, cwd: &Path, must_exist: bool) -> Option<PathBuf> {
 pub struct Config {
     pub exclude: Vec<String>,
     pub extensions: Vec<String>,
+    /// Optional retention window in hours for log pruning (None = keep default 168 h / 7 d).
+    pub retention_hours: Option<f64>,
+    /// Optional max total log bytes across events.jsonl + events.1.jsonl (None = default 1 MiB).
+    pub max_bytes: Option<u64>,
 }
 
 impl Default for Config {
@@ -170,6 +174,8 @@ impl Default for Config {
         Config {
             exclude: Vec::new(),
             extensions: DEFAULT_EXTENSIONS.iter().map(|s| s.to_string()).collect(),
+            retention_hours: None,
+            max_bytes: None,
         }
     }
 }
@@ -204,6 +210,16 @@ pub fn load_config(vault: &Path) -> Option<Config> {
             .filter(|e| !e.is_empty())
             .collect();
     }
+    if let Some(h) = v.get("retentionHours").and_then(Value::as_f64) {
+        if h.is_finite() && h > 0.0 {
+            cfg.retention_hours = Some(h.clamp(0.25, 24.0 * 365.0));
+        }
+    }
+    if let Some(b) = v.get("maxBytes").and_then(Value::as_u64) {
+        if b > 0 {
+            cfg.max_bytes = Some(b.clamp(64 * 1024, 100 * 1024 * 1024));
+        }
+    }
     Some(cfg)
 }
 
@@ -234,36 +250,110 @@ pub fn excluded(pattern: &str, rel_lower: &str) -> bool {
     if p.is_empty() {
         return false;
     }
-    let p = if p.ends_with('/') {
-        format!("{p}**")
-    } else {
-        p.to_string()
-    };
+    if p.ends_with('/') {
+        let mut expanded = String::with_capacity(p.len() + 2);
+        expanded.push_str(p);
+        expanded.push_str("**");
+        let pc: Vec<char> = expanded.chars().collect();
+        let sc: Vec<char> = rel_lower.chars().collect();
+        return glob_iter(&pc, &sc);
+    }
     let pc: Vec<char> = p.chars().collect();
     if !p.contains('/') {
-        return rel_lower
-            .split('/')
-            .any(|s| glob(&pc, &s.chars().collect::<Vec<_>>()));
+        return rel_lower.split('/').any(|s| {
+            let sc: Vec<char> = s.chars().collect();
+            glob_iter(&pc, &sc)
+        });
     }
     let sc: Vec<char> = rel_lower.chars().collect();
-    glob(&pc, &sc) || glob(&format!("{p}/**").chars().collect::<Vec<_>>(), &sc)
+    if glob_iter(&pc, &sc) {
+        return true;
+    }
+    let mut prefix = pc;
+    prefix.push('/');
+    prefix.push('*');
+    prefix.push('*');
+    glob_iter(&prefix, &sc)
 }
 
-// shortcut: plain backtracking, exponential only for pathological user patterns like `*a*a*a*a`; memoize if that ever matters.
-fn glob(p: &[char], s: &[char]) -> bool {
-    match p.first() {
-        None => s.is_empty(),
-        Some('*') if p.get(1) == Some(&'*') => {
-            let rest = &p[2..];
-            if rest.first() == Some(&'/') && glob(&rest[1..], s) {
-                return true;
+/// Iterative glob matcher with star checkpoints: zero recursion and bounded backtracking
+/// (no exponential blowup on pathological patterns like `*a*a*a*a`).
+/// Supports `**` (crosses `/`), `**/` (zero or more whole dirs), `*` (within segment), `?`.
+fn glob_iter(p: &[char], s: &[char]) -> bool {
+    let (mut pi, mut si) = (0usize, 0usize);
+    let mut dstar_pi: Option<usize> = None;
+    let mut dstar_si: usize = 0;
+    let mut dstar_seg_only = false;
+    let mut star_pi: Option<usize> = None;
+    let mut star_si: usize = 0;
+
+    while si < s.len() {
+        if pi < p.len() && p[pi] == '*' {
+            if p.get(pi + 1) == Some(&'*') {
+                let mut next = pi + 2;
+                while p.get(next) == Some(&'*') {
+                    next += 1;
+                }
+                let seg_only = p.get(next) == Some(&'/');
+                if seg_only {
+                    next += 1;
+                }
+                dstar_pi = Some(next);
+                dstar_si = si;
+                dstar_seg_only = seg_only;
+                star_pi = None;
+                pi = next;
+                continue;
             }
-            (0..=s.len()).any(|i| glob(rest, &s[i..]))
+            // Single `*` stays inside one path segment.
+            star_pi = Some(pi + 1);
+            star_si = si;
+            pi += 1;
+            continue;
         }
-        Some('*') => (0..=s.len())
-            .take_while(|&i| i == 0 || s[i - 1] != '/')
-            .any(|i| glob(&p[1..], &s[i..])),
-        Some('?') => s.first().is_some_and(|c| *c != '/') && glob(&p[1..], &s[1..]),
-        Some(c) => s.first() == Some(c) && glob(&p[1..], &s[1..]),
+        if pi < p.len() && (p[pi] == s[si] || (p[pi] == '?' && s[si] != '/')) {
+            pi += 1;
+            si += 1;
+            continue;
+        }
+        if let Some(sp) = star_pi {
+            if s[star_si] != '/' {
+                star_si += 1;
+                si = star_si;
+                pi = sp;
+                continue;
+            }
+        }
+        if let Some(dp) = dstar_pi {
+            if dstar_seg_only {
+                while dstar_si < s.len() && s[dstar_si] != '/' {
+                    dstar_si += 1;
+                }
+                if dstar_si >= s.len() {
+                    return false;
+                }
+                dstar_si += 1; // step past '/' to start of next segment
+            } else {
+                dstar_si += 1;
+            }
+            si = dstar_si;
+            pi = dp;
+            star_pi = None;
+            continue;
+        }
+        return false;
     }
+
+    while pi < p.len() {
+        if p[pi] == '*' {
+            if p.get(pi + 1) == Some(&'*') && p.get(pi + 2) == Some(&'/') {
+                pi += 3;
+            } else {
+                pi += 1;
+            }
+        } else {
+            break;
+        }
+    }
+    pi == p.len()
 }

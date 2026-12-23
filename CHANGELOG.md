@@ -2,6 +2,34 @@
 
 All notable changes to this project are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin follows [Semantic Versioning](https://semver.org/). The command line tool is versioned separately and released with `cli-v*` tags.
 
+## [1.2.0] - 2026-12-23
+
+### Added
+
+- **History tab** in the monitor alongside **Live**: browse recorded events from disk across `15 min`, `1 hour`, `6 hours`, `24 hours`, `7 days`, `30 days` or `All`, filtered by action type (*All*, *Writes*, *Reads*, *Searches*), agent, or text search (note path, agent, tool or model). Click any row to open the note.
+- **Disk retention and size cap**: configurable retention window (default **7 days**) and maximum total log size (default **2 MB**) across `events.jsonl` and `events.1.jsonl`, mirrored to `.agent-pulse/config.json` so the Rust CLI honors the same limits.
+- **Storage readout and cleanup**: see exact disk usage (`B` / `KB` / `MB` / `GB`) versus the configured cap in both the monitor's History tab and settings (*Storage & cleanup*), with **Trim old logs** and two-click **Clear**.
+- **Recording-status note**: clearly shows that AI agent hooks log directly to disk even when Obsidian is closed, while manual vault edits are recorded only while Obsidian is open (and switches to paused notice when paused).
+- **Multiple-agent warning**: dismissible banner when `2–5+` distinct agents are active within the last 5 minutes (default `3+`, or `Off`).
+- **Rust CLI 0.2.0 (`cli-v1.1.0`)**: added `agent-pulse stats [--vault V] [--json]` and `agent-pulse prune [--vault V] [--hours H] [--max-bytes B] [--json]`, plus `retentionHours` and `maxBytes` support in `config.json`.
+
+### Changed
+
+- Tucked the in-memory **Replay** bar (*Play*, *Replay position* scrubber, speed `1× / 4× / 16×`) neatly inside **Details** with a clear heading (*Replay last 15 min (memory)*), keeping the calm monitor footer uncluttered.
+- Reorganized settings into clearer groups: *Language*, *Sources* (recording note, retention, max log size, multi-agent warning), *Storage & cleanup*, *Look*, *Monitor and captions*, *Agent colors*, *Privacy*, *Connect agents*, *Related projects*, and *Reset all settings*.
+- Polished monitor cards, tabs, warning banner, history pane, storage footer and subtle scrollbars across light and dark Obsidian themes. All 37 new strings translated into 12 languages.
+
+### Performance
+
+- Replaced recursive glob backtracking in the Rust CLI with an iterative checkpoint matcher (prevents exponential blowup on adversarial patterns) and switched JSON event writing to a zero-temp-allocation buffer.
+- Normal CLI appends stay O(1); retention/byte pruning runs atomically only on rotation (and on plugin startup / manual trim).
+- Plugin uses binary search in `recent(ms)`, zero-copy `recolor()`, a reused `laneLast` scratch map in `Scene.enforceLaneCap`, a shared `EMPTY_BUF` sentinel in `FileTail`, and skips sorting history when log lines are already newest-first.
+
+### Fixed
+
+- Negative or invalid `retentionHours` values now fall back cleanly to the 7-day default instead of clamping to 15 minutes.
+- `Scene.enforceLaneCap` now compares against `undefined` so events with timestamp `0` are tracked properly.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added

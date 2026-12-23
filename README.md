@@ -17,6 +17,8 @@ Watch your AI coding agents read and write your Obsidian vault, live.
   <img src="docs/assets/hero.png" alt="Agent Pulse: the floating monitor and colored pulses moving across an Obsidian graph" width="100%">
 </p>
 
+> **New in 1.2.0 (CLI 0.2.0):** searchable **History** tab alongside **Live**, configurable disk retention (default **7 days**) and size cap (default **2 MB**) with live `B/KB/MB/GB` usage readout and two-click cleanup, dismissible **multiple-agent warnings**, a clear recording-status note (hooks log even when Obsidian is closed), in-memory replay tucked inside **Details**, reorganized settings, and faster Rust CLI (`stats`, `prune`, iterative glob matching, zero-temp-alloc JSON writer). [All changes](CHANGELOG.md)
+
 **Get started in three steps:**
 
 1. **Install the plugin** and enable it in **Settings → Community plugins** ([how](#1-install-the-plugin)). Want a look first? Run the command **Start or stop demo**: it plays 45 seconds of made-up activity and writes nothing.
@@ -54,15 +56,17 @@ flowchart LR
 
 | | |
 |---|---|
-| <img src="docs/assets/monitor.png" alt="The floating pulse monitor with a session summary, an agent filter and five lanes, one of them an Explore subagent" width="100%"><br>**Floating monitor.** One lane per agent and subagent, with live counts, a 60-second activity sparkline, a mini map, a recent-events feed and a replay scrubber. | <img src="docs/assets/core-graph.png" alt="Obsidian's core Graph view with pulse effects drawn over it" width="100%"><br>**Graph effects.** Pulses are drawn over the core Graph, the Local graph and Galaxy View. Mindscape draws them natively. |
+| <img src="docs/assets/monitor.png" alt="The floating pulse monitor with a session summary, an agent filter and five lanes, one of them an Explore subagent" width="100%"><br>**Floating monitor.** **Live** view (lanes, live counts, sparkline, mini map, session summary) plus a searchable **History** tab, storage readout, and multi-agent warnings. | <img src="docs/assets/core-graph.png" alt="Obsidian's core Graph view with pulse effects drawn over it" width="100%"><br>**Graph effects.** Pulses are drawn over the core Graph, the Local graph and Galaxy View. Mindscape draws them natively. |
 | <img src="docs/assets/styles.png" alt="The six effect styles side by side: Comet, Synapse, Ripple, Constellation, Heat, Minimal" width="100%"><br>**Six effect styles.** Comet, Synapse, Ripple, Constellation, Heat and Minimal. Pick one in the monitor or in settings. | <img src="docs/assets/caption.png" alt="The caption strip at the bottom of a graph view: Claude reading a note, Codex writing a note" width="100%"><br>**Caption strip.** "Claude · Explore: reading Systems map" at the bottom of every graph view, so you know who caused which pulse. |
 
 <p align="center">
   <img src="docs/assets/demo.gif" alt="Short demo: agent pulses moving across the graph" width="80%">
 </p>
 
+- **Live and History tabs:** watch active lanes in **Live**, or switch to **History** to inspect recorded actions over `15 min`–`30 days`–`All`, filtered by agent, action type or text search.
 - **Per-agent colors** that adapt to your theme (contrast of at least 3:1) and have a color-blind-safe palette.
 - **Subagents get their own lane** and a shade of the parent color, labeled with the type the harness reports (for example `Explore`).
+- **Storage stays bounded:** default 7-day retention and 2 MB cap across active and rotated logs, mirrored to the Rust CLI, with live disk usage readout and one-click trim / two-click clear.
 - **Works with 11 agent harnesses** through small hooks, see the [support matrix](#harness-support-matrix).
 - **Private by default:** opt-in per vault, exclude patterns, hashed session ids, no note contents, no network.
 
@@ -257,12 +261,12 @@ Facts for agents reading this repo:
 
 **Monitor and captions**
 - Floating, draggable, resizable monitor. `Escape` collapses it. Open it from the ribbon icon, the status bar item (`Pulse · n`) or the command palette.
-- Session summary: notes read, notes written, searches and the most touched notes. **Copy session summary** puts it on the clipboard as Markdown with links, ready for a daily note.
-- Agent filter: press an agent to see only its lanes, events, replay and pulses. Press **All** to go back.
-- Per lane: an icon for the operation (filled when writing), agent and subagent label, current note and action, read and write counts, 60-second sparkline.
-- Recent-events feed. Click a note to open it.
-- Mini map of the notes being touched, drawn with the selected effect style.
-- Replay of the last 15 minutes (up to 5000 events) at 1x, 4x or 16x. Replay never writes files.
+- **Live** and **History** tabs:
+  - **Live** shows one lane per active agent and subagent (operation icon, current note, read/write counts, 60-second sparkline), session summary (**Copy session summary** puts Markdown links on the clipboard), agent filter, mini map, and recent-events feed.
+  - **History** reads recorded events from disk (`events.jsonl` and `events.1.jsonl`), lets you pick a time window (`15 min`, `1 hour`, `6 hours`, `24 hours`, `7 days`, `30 days`, `All`), filter by action type (*All*, *Writes*, *Reads*, *Searches*), agent, or text search (note path, agent, tool or model), and click any entry to open the note. The bottom bar shows used vs capped disk space with **Trim old logs** and two-click **Clear**.
+- **Replay (inside Details):** replays the last 15 minutes from memory (up to 5,000 events) at `1×`, `4×` or `16×` using the **Play** button and **Replay position** scrubber. It is tucked inside **Details** to keep the footer calm and never writes files.
+- **Recording-status note:** shows at a glance that AI agent hooks write directly to the vault log even when Obsidian is closed, while your own manual vault edits are logged only while Obsidian is open (and clearly states when paused).
+- **Multiple-agent warning:** optional dismissible banner when `2–5+` distinct agents are active within the last 5 minutes (default `3+`, or `Off`), so forgotten background agents do not quietly waste resources.
 - Caption strip on the Graph, Local graph, Galaxy View and Mindscape views. It can be compact or full, and pinned or auto-hiding after 20 seconds of silence.
 
 **Graph effects**
@@ -279,11 +283,16 @@ Facts for agents reading this repo:
 - Color-blind-safe palette (Okabe-Ito).
 - A "You" lane shows vault changes that no agent reported (create, modify, delete, rename of `.md`, `.canvas`, `.base` files). Turn it off with **Show vault changes**.
 
-**Privacy controls**
+**Privacy and storage controls**
 - Pause or resume from the monitor or the command palette. Pausing also writes a `paused` flag that CLI writers honor.
+- **Log retention window** (default **7 days**; `15 min`–`30 days`) and **Maximum log size** (default **2 MB**; `512 KB`–`25 MB`) cap total disk usage across `events.jsonl` and `events.1.jsonl`, mirrored to `<vault>/.agent-pulse/config.json` for the Rust CLI.
+- **Storage & cleanup:** live `B`/`KB`/`MB`/`GB` usage readout, **Trim old logs** (atomic prune) and two-click **Clear event log**.
 - Excluded paths (one glob per line, for example `Private/**`) apply in the plugin and are mirrored to `<vault>/.agent-pulse/config.json` for the CLI.
 - **Blur note names** for screenshots and screen sharing.
-- **Clear event log** deletes the recorded events of this vault.
+
+**Performance**
+- The Rust CLI (`0.2.0`) uses an iterative checkpoint glob matcher (no exponential backtracking), zero-temp-allocation JSON line serialization, and O(1) normal appends with atomic pruning on rotation.
+- The plugin uses binary search for `recent(ms)`, zero-copy `recolor()`, reused scratch buffers in `Scene` and `FileTail`, and skips sorting history when log lines are already newest-first.
 
 **Other**
 - 12 interface languages: English, Türkçe, Deutsch, Español, Français, Italiano, Português, 中文, 日本語, 한국어, Русский, Polski. Default follows Obsidian.
@@ -291,6 +300,23 @@ Facts for agents reading this repo:
 - Commands: toggle monitor, pause or resume, start or stop demo (45 seconds), copy hook snippet, copy session summary.
 
 ## Technical reference
+
+### Settings overview
+
+Options in **Settings → Agent Pulse** are grouped in workflow order:
+
+| Section | Options |
+|---|---|
+| **Language** | Auto (follows Obsidian) or one of 12 languages |
+| **Sources** | Enable live tracking, show your own vault edits, legacy Cortex log, recording-behavior note, **Log retention window**, **Maximum log size**, **Multiple-agent warning** |
+| **Storage & cleanup** | Live disk usage readout (`B`/`KB`/`MB`/`GB` vs cap), **Trim old logs**, two-click **Clear event log** |
+| **Look** | Six effect styles with live preview and shape legend, **Recent path**, duration, intensity, simultaneous lanes, quality tier, reduce motion |
+| **Monitor and captions** | Row spacing (*Comfortable* / *Compact*), caption strip, status bar item |
+| **Agent colors** | Color-blind-safe palette (Okabe-Ito) and per-agent color overrides |
+| **Privacy** | **Blur note names**, excluded path globs |
+| **Connect agents** | One-click **Set up**, CLI install link, copyable hook snippets, MCP note |
+| **Related projects** | Links to Mindscape and Orkestra |
+| **Reset all settings** | Two-click reset (keeps excluded paths and monitor position) |
 
 ### Harness support matrix
 
@@ -322,6 +348,8 @@ Search tools (`grep`, `glob`, `find`) are ignored. Hooks only fire on built-in t
 | `agent-pulse register <vault>` / `unregister <vault>` / `vaults` | Manage `~/.agent-pulse/vaults.json`. `register` also creates `<vault>/.agent-pulse/`. |
 | `agent-pulse snippet <harness>` | Prints the hook config and where to put it. |
 | `agent-pulse doctor` | Checks vaults, opt-in folder, config, write access and the last events. |
+| `agent-pulse stats [--vault V] [--json]` | Shows event line counts and disk usage (`events.jsonl`, `events.1.jsonl`, legacy log) as text or JSON. |
+| `agent-pulse prune [--vault V] [--hours H] [--max-bytes B] [--json]` | Atomically prunes events older than `H` hours and trims oldest lines until total bytes fit under `B`. Defaults to each vault's `config.json`. |
 | `agent-pulse demo --vault V [--seconds 30]` | Writes simulated agent activity into a registered vault. |
 
 Environment: `AGENT_PULSE_VAULT` adds vaults (OS path-list separator), `AGENT_PULSE_DEBUG=1` explains skipped events. More in [cli/README.md](cli/README.md).
@@ -330,8 +358,8 @@ Environment: `AGENT_PULSE_VAULT` adds vaults (OS path-list separator), `AGENT_PU
 
 | Path | Written by | Purpose |
 |---|---|---|
-| `<vault>/.agent-pulse/events.jsonl` | CLI | Event log. Rotates at 512 KiB to `events.1.jsonl`. |
-| `<vault>/.agent-pulse/config.json` | Plugin (exclude list), you | `{"exclude":["Private/**"],"extensions":["md","canvas","base"]}`, both keys optional. A malformed file stops all logging for that vault. |
+| `<vault>/.agent-pulse/events.jsonl` | CLI | Event log. Rotates at 512 KiB to `events.1.jsonl`; pruned atomically on rotation when limits are configured. |
+| `<vault>/.agent-pulse/config.json` | Plugin (exclude, retention, size cap), you | `{"exclude":["Private/**"],"extensions":["md","canvas","base"],"retentionHours":168,"maxBytes":2097152}` — all keys optional. A malformed file stops all logging for that vault. |
 | `<vault>/.agent-pulse/paused` | Plugin | Pause flag. Writers skip while it exists. |
 | `~/.agent-pulse/vaults.json` | CLI, plugin (**Set up**) | Registry of vaults the CLI may write to. |
 | `<vault>/.obsidian/plugins/agent-pulse/data.json` | Obsidian | Plugin settings. |
@@ -470,6 +498,8 @@ Yapay zekâ kodlama ajanlarının Obsidian kasanı okuyup yazışını canlı iz
   <img src="docs/assets/hero.png" alt="Agent Pulse: yüzen monitör ve Obsidian grafiğinde dolaşan renkli darbeler" width="100%">
 </p>
 
+> **1.2.0 ile gelenler (CLI 0.2.0):** **Canlı** görünümün yanında aranabilir **Geçmiş** sekmesi, varsayılan **7 gün** saklama ve **2 MB** boyut sınırı, canlı `B/KB/MB/GB` depolama göstergesi ve iki tıkla temizlik, kapatılabilir **çoklu uygulama uyarısı**, açık kayıt davranışı notu (ajan kancaları Obsidian kapalıyken de yazar), **Ayrıntılar** içine taşınan bellek içi tekrar oynatma, yeniden sıralanan ayarlar ve daha hızlı Rust CLI (`stats`, `prune`, özyinelemesiz glob eşleştirme, geçici bellek ayırmayan JSON yazımı). [Bütün değişiklikler](CHANGELOG.md)
+
 **Üç adımda başla:**
 
 1. **Eklentiyi kur** ve **Ayarlar → Topluluk eklentileri** bölümünden aç ([nasıl](#1-eklentiyi-kur)). Önce görmek istersen **Demoyu başlat ya da durdur** komutunu çalıştır: 45 saniyelik uydurma bir etkinlik oynatır, hiçbir şey yazmaz.
@@ -507,15 +537,17 @@ flowchart LR
 
 | | |
 |---|---|
-| <img src="docs/assets/monitor.png" alt="Oturum özeti, ajan süzgeci ve biri Explore alt ajanı olan beş şeritle yüzen monitör" width="100%"><br>**Yüzen monitör.** Her ajan ve alt ajan için bir şerit: canlı sayaçlar, son 60 saniyelik etkinlik çizgisi, mini harita, son olaylar akışı ve tekrar oynatma çubuğu. | <img src="docs/assets/core-graph.png" alt="Obsidian'ın çekirdek Graf görünümü ve üstüne çizilen darbe efektleri" width="100%"><br>**Grafik efektleri.** Darbeler çekirdek Graf, Yerel graf ve Galaxy View üzerine çizilir. Mindscape bunları kendi içinde çizer. |
+| <img src="docs/assets/monitor.png" alt="Oturum özeti, ajan süzgeci ve biri Explore alt ajanı olan beş şeritle yüzen monitör" width="100%"><br>**Yüzen monitör.** **Canlı** görünüm (şeritler, canlı sayaçlar, etkinlik çizgisi, mini harita, oturum özeti), aranabilir **Geçmiş** sekmesi, depolama göstergesi ve çoklu uygulama uyarıları. | <img src="docs/assets/core-graph.png" alt="Obsidian'ın çekirdek Graf görünümü ve üstüne çizilen darbe efektleri" width="100%"><br>**Grafik efektleri.** Darbeler çekirdek Graf, Yerel graf ve Galaxy View üzerine çizilir. Mindscape bunları kendi içinde çizer. |
 | <img src="docs/assets/styles.png" alt="Yan yana altı efekt stili: Comet, Synapse, Ripple, Constellation, Heat, Minimal" width="100%"><br>**Altı efekt stili.** Comet, Synapse, Ripple, Constellation, Heat ve Minimal. Monitörden ya da ayarlardan seç. | <img src="docs/assets/caption.png" alt="Graf görünümünün altındaki alt yazı şeridi: Claude bir notu okuyor, Codex bir notu yazıyor" width="100%"><br>**Alt yazı şeridi.** Her graf görünümünün altında "Claude · Explore: Sistem haritası okunuyor" gibi bir satır; hangi darbeyi kimin yaptığı belli olur. |
 
 <p align="center">
   <img src="docs/assets/demo.gif" alt="Kısa demo: grafikte dolaşan ajan darbeleri" width="80%">
 </p>
 
+- **Canlı ve Geçmiş sekmeleri.** **Canlı** sekmede etkin şeritleri izle; **Geçmiş** sekmede `15 dk`–`30 gün`–`Tümü` aralığında ajana, işlem türüne ya da metne göre ara.
 - **Ajan başına renk.** Renkler temana uyar (kontrast en az 3:1), renk körlüğüne uygun bir palet de var.
 - **Alt ajanlar kendi şeridini alır.** Üst ajanın renginin bir tonunu kullanır, etiketinde harness'in bildirdiği tür görünür (örneğin `Explore`).
+- **Disk şişmez.** Varsayılan 7 gün saklama ve 2 MB üst sınır Rust CLI ile paylaşılır; canlı boyut göstergesi, **Sıkıştır** ve iki tıkla temizleme vardır.
 - **11 ajan harness'iyle çalışır.** Küçük hook'lar yeter, ayrıntı [destek tablosunda](#harness-destek-tablosu).
 - **Varsayılanı gizlilik.** Kasa başına açık izin, hariç tutma desenleri, özetlenmiş oturum kimlikleri, not içeriği yok, ağ yok.
 
@@ -716,12 +748,12 @@ Bu depoyu okuyan ajanlar için kısa bilgiler:
 
 **Monitör ve alt yazılar**
 - Yüzen, sürüklenebilen, boyutu değişen monitör. `Escape` onu küçültür. Şerit simgesinden, durum çubuğundaki `Pulse · n` öğesinden ya da komut paletinden açılır.
-- Oturum özeti: okunan not, yazılan not, arama sayısı ve en çok dokunulan notlar. **Oturum özetini kopyala**, özeti günlük nota yapıştırmaya hazır, bağlantılı Markdown olarak panoya koyar.
-- Ajan süzgeci: bir ajana basınca yalnız onun şeritleri, olayları, tekrarı ve darbeleri görünür. **Tümü** ile geri dönülür.
-- Şerit başına: işlemin simgesi (yazarken dolu), ajan ve alt ajan etiketi, üzerinde çalışılan not ve eylem, okuma ve yazma sayıları, 60 saniyelik etkinlik çizgisi.
-- Son olaylar akışı. Bir nota tıklayınca açılır.
-- Dokunulan notların mini haritası, seçili efekt stiliyle çizilir.
-- Son 15 dakikanın (en fazla 5000 olay) 1x, 4x ya da 16x hızda tekrar oynatılması. Tekrar oynatma hiçbir dosyaya yazmaz.
+- **Canlı** ve **Geçmiş** sekmeleri:
+  - **Canlı**: her etkin ajan ve alt ajan için bir şerit (işlem simgesi, güncel not, okuma/yazma sayıları, 60 saniyelik çizgi), oturum özeti (**Oturum özetini kopyala** bağlantılı Markdown verir), ajan süzgeci, mini harita ve son olaylar akışı.
+  - **Geçmiş**: diskteki kayıtları (`events.jsonl` ve `events.1.jsonl`) okur; zaman aralığı (`15 dk`, `1 saat`, `6 saat`, `24 saat`, `7 gün`, `30 gün`, `Tümü`), işlem türü (*Tümü*, *Yazma*, *Okuma*, *Arama*), ajan ve metin araması (not yolu, ajan, araç ya da model) sunar. Satıra tıklayınca ilgili not açılır. Alt çubukta kullanılan/sınır boyut, **Sıkıştır** ve iki tıkla **Temizle** bulunur.
+- **Yeniden oynatma (Ayrıntılar içinde):** son 15 dakikanın bellekteki kayıtlarını (en fazla 5.000 olay) **Oynat** düğmesi ve **Oynatma konumu** çubuğuyla `1×`, `4×` ya da `16×` hızında oynatır. Alt alanı sade tutmak için **Ayrıntılar** içine alınmıştır ve diske hiçbir şey yazmaz.
+- **Kayıt durumu notu:** yapay zekâ ajan kancalarının Obsidian kapalıyken de kasa günlüğüne yazdığını, kendi elle yaptığın dosya değişikliklerinin ise yalnız Obsidian açıkken kaydedildiğini açıkça gösterir (duraklatıldığında bunu belirtir).
+- **Çoklu uygulama uyarısı:** son 5 dakikada `2–5+` farklı ajan aynı anda çalışıyorsa (varsayılan `3+` ya da `Kapalı`) kapatılabilir bir uyarı gösterir.
 - Graf, Yerel graf, Galaxy View ve Mindscape görünümlerinde alt yazı şeridi. Kompakt ya da tam olabilir; sabitlenebilir ya da 20 saniye sessizlikten sonra kendiliğinden gizlenir.
 
 **Grafik efektleri**
@@ -738,11 +770,16 @@ Bu depoyu okuyan ajanlar için kısa bilgiler:
 - Renk körlüğüne uygun palet (Okabe-Ito).
 - "Sen" şeridi, hiçbir ajanın bildirmediği kasa değişikliklerini (`.md`, `.canvas`, `.base` dosyalarının oluşturulması, değiştirilmesi, silinmesi, yeniden adlandırılması) gösterir. **Kasa değişikliklerini göster** ayarıyla kapatılır.
 
-**Gizlilik denetimleri**
+**Gizlilik ve depolama denetimleri**
 - Monitörden ya da komut paletinden duraklat ve sürdür. Duraklatma, CLI yazıcılarının da uyduğu bir `paused` bayrağı yazar.
+- **Kayıt saklama süresi** (varsayılan **7 gün**; `15 dk`–`30 gün`) ve **En fazla kayıt boyutu** (varsayılan **2 MB**; `512 KB`–`25 MB`), `events.jsonl` ve `events.1.jsonl` toplamını sınırlar; Rust CLI için `<kasa>/.agent-pulse/config.json` dosyasına yansıtılır.
+- **Depolama ve temizlik:** canlı `B`/`KB`/`MB`/`GB` kullanım göstergesi, **Sıkıştır** (eski ve sınırı aşan satırları atomik temizler) ve iki tıkla **Olay günlüğünü temizle**.
 - Hariç tutulan yollar (satır başına bir glob, örneğin `Private/**`) eklentide uygulanır ve CLI için `<kasa>/.agent-pulse/config.json` dosyasına yansıtılır.
 - Ekran görüntüsü ve ekran paylaşımı için **Not adlarını bulanıklaştır**.
-- **Olay günlüğünü temizle**, bu kasanın kayıtlı olaylarını siler.
+
+**Başarım**
+- Rust CLI (`0.2.0`); özyinelemesiz kontrol noktalı glob eşleştirme, geçici bellek ayırmayan JSON satır yazımı ve döndürme sırasında atomik temizlikle O(1) normal ekleme kullanır.
+- Eklenti `recent(ms)` içinde ikili arama, kopyasız `recolor()`, `Scene` ve `FileTail` içinde yeniden kullanılan tamponlar kullanır; kayıtlar zaten yeniden eskiye sıralıysa yeniden sıralamayı atlar.
 
 **Diğer**
 - 12 arayüz dili: English, Türkçe, Deutsch, Español, Français, Italiano, Português, 中文, 日本語, 한국어, Русский, Polski. Varsayılan olarak Obsidian'ın dilini izler.
@@ -750,6 +787,23 @@ Bu depoyu okuyan ajanlar için kısa bilgiler:
 - Komutlar: monitörü aç/kapat, duraklat/sürdür, demoyu başlat/durdur (45 saniye), hook örneğini kopyala, oturum özetini kopyala.
 
 ## Teknik başvuru
+
+### Ayarlar özeti
+
+**Ayarlar → Agent Pulse** seçenekleri kullanım sırasına göre gruplanır:
+
+| Bölüm | Seçenekler |
+|---|---|
+| **Dil** | Otomatik (Obsidian'ı izler) ya da 12 dilden biri |
+| **Kaynaklar** | Canlı izlemeyi aç, kendi kasa değişikliklerini göster, eski Cortex günlüğü, kayıt davranışı notu, **Kayıt saklama süresi**, **En fazla kayıt boyutu**, **Çoklu uygulama uyarısı** |
+| **Depolama ve temizlik** | Canlı disk kullanım göstergesi (`B`/`KB`/`MB`/`GB` ve üst sınır), **Sıkıştır**, iki tıkla **Olay günlüğünü temizle** |
+| **Görünüm** | Canlı önizlemeli 6 efekt stili ve şekil göstergesi, **Son yol**, süre, yoğunluk, eş zamanlı kulvar, kalite kademesi, hareketi azalt |
+| **Monitör ve alt yazılar** | Satır aralığı (*Rahat* / *Sıkı*), alt yazı şeridi, durum çubuğu öğesi |
+| **Ajan renkleri** | Renk körlüğüne uygun palet (Okabe-Ito) ve ajan başına renk seçimi |
+| **Gizlilik** | **Not adlarını bulanıklaştır**, hariç tutulan yol desenleri |
+| **Ajanları bağla** | Tek tıkla **Kur**, CLI kurulum bağlantısı, kopyalanabilir kanca kodları, MCP notu |
+| **İlgili projeler** | Mindscape ve Orkestra bağlantıları |
+| **Tüm ayarları sıfırla** | İki tıkla sıfırlama (hariç tutulan yollar ve monitör konumu korunur) |
 
 ### Harness destek tablosu
 
@@ -781,6 +835,8 @@ Arama araçları (`grep`, `glob`, `find`) yok sayılır. Hook'lar yalnız yerle�
 | `agent-pulse register <kasa>` / `unregister <kasa>` / `vaults` | `~/.agent-pulse/vaults.json` dosyasını yönetir. `register` ayrıca `<kasa>/.agent-pulse/` klasörünü oluşturur. |
 | `agent-pulse snippet <harness>` | Hook yapılandırmasını ve konacağı yeri yazdırır. |
 | `agent-pulse doctor` | Kasaları, açık izin klasörünü, yapılandırmayı, yazma erişimini ve son olayları denetler. |
+| `agent-pulse stats [--vault V] [--json]` | Olay satır sayılarını ve disk kullanımını (`events.jsonl`, `events.1.jsonl`, eski günlük) metin ya da JSON olarak gösterir. |
+| `agent-pulse prune [--vault V] [--hours H] [--max-bytes B] [--json]` | `H` saatten eski kayıtları atomik olarak siler ve toplam boyutu `B` altında tutar. Varsayılan olarak kasanın `config.json` sınırlarını kullanır. |
 | `agent-pulse demo --vault V [--seconds 30]` | Kayıtlı bir kasaya sahte ajan etkinliği yazar. |
 
 Ortam değişkenleri: `AGENT_PULSE_VAULT` kasa ekler (işletim sisteminin yol ayırıcısıyla), `AGENT_PULSE_DEBUG=1` atlanan olayların nedenini yazar. Daha fazlası [cli/README.md](cli/README.md) dosyasında.
@@ -789,8 +845,8 @@ Ortam değişkenleri: `AGENT_PULSE_VAULT` kasa ekler (işletim sisteminin yol ay
 
 | Yol | Yazan | Amaç |
 |---|---|---|
-| `<kasa>/.agent-pulse/events.jsonl` | CLI | Olay günlüğü. 512 KiB'ı aşınca `events.1.jsonl` dosyasına döner. |
-| `<kasa>/.agent-pulse/config.json` | Eklenti (hariç tutma listesi), sen | `{"exclude":["Private/**"],"extensions":["md","canvas","base"]}`; iki anahtar da isteğe bağlı. Bozuk bir dosya o kasa için tüm kayıtları durdurur. |
+| `<kasa>/.agent-pulse/events.jsonl` | CLI | Olay günlüğü. 512 KiB'ı aşınca `events.1.jsonl` dosyasına döner; sınır ayarlandıysa döndürmede atomik temizlenir. |
+| `<kasa>/.agent-pulse/config.json` | Eklenti (hariç tutma, saklama, boyut sınırı), sen | `{"exclude":["Private/**"],"extensions":["md","canvas","base"],"retentionHours":168,"maxBytes":2097152}`; tüm anahtarlar isteğe bağlı. Bozuk bir dosya o kasa için tüm kayıtları durdurur. |
 | `<kasa>/.agent-pulse/paused` | Eklenti | Duraklatma bayrağı. Var olduğu sürece yazıcılar atlar. |
 | `~/.agent-pulse/vaults.json` | CLI, eklenti (**Kur**) | CLI'nin yazabileceği kasaların kaydı. |
 | `<kasa>/.obsidian/plugins/agent-pulse/data.json` | Obsidian | Eklenti ayarları. |

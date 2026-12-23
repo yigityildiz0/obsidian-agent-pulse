@@ -27,6 +27,8 @@ pub fn run(cmd: &str, a: &Args) -> Result<(), String> {
         "vaults" => list_vaults(),
         "snippet" => snippet(a),
         "doctor" => doctor(),
+        "stats" => stats(a),
+        "prune" => prune(a),
         "demo" => demo(a),
         _ => Err(format!("unknown command '{cmd}' (see --help)")),
     }
@@ -56,7 +58,12 @@ pub fn hook(argv: &[String]) {
     }
     let cwd = std::env::current_dir().unwrap_or_default();
     for (v, line) in hook_lines(&buf, agent, &vaults, &cwd, log::now_ms()) {
-        if let Err(e) = log::append(&v, &line) {
+        let cfg = vault::load_config(&v);
+        let (hours, max_bytes) = cfg
+            .as_ref()
+            .map(|c| (c.retention_hours, c.max_bytes))
+            .unwrap_or((None, None));
+        if let Err(e) = log::append_with_limits(&v, &line, hours, max_bytes) {
             debug(format!("{}: {e}", v.display()));
         }
     }
@@ -228,7 +235,12 @@ fn emit(a: &Args) -> Result<(), String> {
     }
     let mut ok = 0;
     for (v, e) in routed {
-        match log::append(&v, &log::line(&ctx, &e, log::now_ms())) {
+        let cfg = vault::load_config(&v);
+        let (hours, max_bytes) = cfg
+            .as_ref()
+            .map(|c| (c.retention_hours, c.max_bytes))
+            .unwrap_or((None, None));
+        match log::append_with_limits(&v, &log::line(&ctx, &e, log::now_ms()), hours, max_bytes) {
             Ok(()) => {
                 ok += 1;
                 say!(
@@ -338,6 +350,96 @@ fn list_vaults() -> Result<(), String> {
         for p in std::env::split_paths(&env).filter(|p| !p.as_os_str().is_empty()) {
             say!("{}  [{}] (from AGENT_PULSE_VAULT)", shown(&p), status(&p));
         }
+    }
+    Ok(())
+}
+
+// ---------- stats & prune ----------
+
+fn stats(a: &Args) -> Result<(), String> {
+    let vaults = vault::collect(&a.all("vault"));
+    if vaults.is_empty() {
+        return Err("no vaults: run `agent-pulse register <vault>` or pass --vault".into());
+    }
+    let as_json = a.get("json").is_some();
+    let mut rows = Vec::new();
+    for v in &vaults {
+        let st = log::storage_stats(v);
+        if as_json {
+            rows.push(json!({
+                "vault": shown(v),
+                "eventsBytes": st.events_bytes,
+                "rotatedBytes": st.rotated_bytes,
+                "legacyBytes": st.legacy_bytes,
+                "totalBytes": st.total_bytes,
+                "eventLines": st.event_lines,
+            }));
+        } else {
+            say!(
+                "{}  total={}B  events={}B  rotated={}B  legacy={}B  lines={}",
+                shown(v),
+                st.total_bytes,
+                st.events_bytes,
+                st.rotated_bytes,
+                st.legacy_bytes,
+                st.event_lines
+            );
+        }
+    }
+    if as_json {
+        say!(
+            "{}",
+            serde_json::to_string(&rows).map_err(|e| e.to_string())?
+        );
+    }
+    Ok(())
+}
+
+fn prune(a: &Args) -> Result<(), String> {
+    let vaults = vault::collect(&a.all("vault"));
+    if vaults.is_empty() {
+        return Err("no vaults: run `agent-pulse register <vault>` or pass --vault".into());
+    }
+    let cli_hours = a
+        .get("hours")
+        .map(|s| s.parse::<f64>().map_err(|_| "--hours must be a number"))
+        .transpose()?;
+    let cli_max = a
+        .get("max-bytes")
+        .map(|s| s.parse::<u64>().map_err(|_| "--max-bytes must be a number"))
+        .transpose()?;
+    let as_json = a.get("json").is_some();
+    let now = log::now_ms();
+    let mut rows = Vec::new();
+    for v in &vaults {
+        let cfg = vault::load_config(v).unwrap_or_default();
+        let hours = cli_hours.or(cfg.retention_hours);
+        let max_bytes = cli_max.or(cfg.max_bytes);
+        let rep = log::prune_vault(v, hours, max_bytes, now)?;
+        if as_json {
+            rows.push(json!({
+                "vault": shown(v),
+                "removedLines": rep.removed_lines,
+                "keptLines": rep.kept_lines,
+                "bytesBefore": rep.bytes_before,
+                "bytesAfter": rep.bytes_after,
+            }));
+        } else {
+            say!(
+                "{}  removed={}  kept={}  {}B -> {}B",
+                shown(v),
+                rep.removed_lines,
+                rep.kept_lines,
+                rep.bytes_before,
+                rep.bytes_after
+            );
+        }
+    }
+    if as_json {
+        say!(
+            "{}",
+            serde_json::to_string(&rows).map_err(|e| e.to_string())?
+        );
     }
     Ok(())
 }

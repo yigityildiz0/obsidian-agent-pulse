@@ -27,6 +27,8 @@ USAGE
   agent-pulse snippet <harness>     print a hook config: claude codex gemini antigravity qwen kimi
                                     cursor copilot crush droid opencode
   agent-pulse doctor                check vaults, opt-in folders, recent events
+  agent-pulse stats [--vault V] [--json]   show log storage usage
+  agent-pulse prune [--vault V] [--hours H] [--max-bytes B] [--json]   prune old/excess events
   agent-pulse demo --vault V [--seconds 30]   write simulated agent activity
   agent-pulse --version | --help
 
@@ -41,8 +43,19 @@ pub struct Args {
 impl Args {
     pub fn parse(argv: &[String]) -> Result<Args, String> {
         const VALUED: &[&str] = &[
-            "agent", "vault", "op", "path", "session", "sub", "from", "seconds", "tool",
+            "agent",
+            "vault",
+            "op",
+            "path",
+            "session",
+            "sub",
+            "from",
+            "seconds",
+            "tool",
+            "hours",
+            "max-bytes",
         ];
+        const FLAGS: &[&str] = &["json"];
         let mut a = Args {
             pos: Vec::new(),
             flags: Vec::new(),
@@ -52,13 +65,14 @@ impl Args {
             if let Some(name) = t.strip_prefix("--") {
                 let (k, v) = match name.split_once('=') {
                     Some((k, v)) => (k.to_string(), v.to_string()),
+                    None if FLAGS.contains(&name) => (name.to_string(), "1".to_string()),
                     None if VALUED.contains(&name) => (
                         name.to_string(),
                         it.next().ok_or(format!("--{name} needs a value"))?.clone(),
                     ),
                     None => return Err(format!("unknown flag --{name}")),
                 };
-                if !VALUED.contains(&k.as_str()) {
+                if !VALUED.contains(&k.as_str()) && !FLAGS.contains(&k.as_str()) {
                     return Err(format!("unknown flag --{k}"));
                 }
                 a.flags.push((k, v));

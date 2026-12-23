@@ -74,6 +74,14 @@ export class RingBuffer<T extends { ts: number }> {
 		return this.count ? this.items[(this.head + this.count - 1) % this.maxCount] : undefined;
 	}
 
+	/** Apply a callback to each item in arrival order without allocating a copy. */
+	forEach(fn: (item: T) => void): void {
+		for (let i = 0; i < this.count; i++) {
+			const it = this.items[(this.head + i) % this.maxCount];
+			if (it) fn(it);
+		}
+	}
+
 	/** In arrival order. */
 	toArray(): T[] {
 		const out: T[] = [];
@@ -216,13 +224,22 @@ export class PulseBus {
 		}
 		const cutoff = now - ms;
 		const all = this.sorted;
-		const from = all.findIndex((e) => e.ts >= cutoff);
-		return from < 0 ? [] : all.slice(from);
+		// Binary search first event >= cutoff (O(log N) instead of linear scan).
+		let lo = 0;
+		let hi = all.length;
+		while (lo < hi) {
+			const mid = (lo + hi) >>> 1;
+			if ((all[mid] as PulseEvent).ts < cutoff) lo = mid + 1;
+			else hi = mid;
+		}
+		return lo >= all.length ? [] : all.slice(lo);
 	}
 
-	/** Theme or palette changed: buffered events take the new colours too. */
+	/** Theme or palette changed: buffered events take the new colours too (zero array copy). */
 	recolor(): void {
-		for (const e of this.ring.toArray()) e.color = this.deps.colorFor(e.agent, e.sub);
+		this.ring.forEach((e) => {
+			e.color = this.deps.colorFor(e.agent, e.sub);
+		});
 	}
 
 	clear(): void {

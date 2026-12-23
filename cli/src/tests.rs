@@ -883,3 +883,93 @@ fn wikilink_parsing() {
     let l = wikilinks("See [[Atlas]] and [[Notes/Beta|b]] or [[Gamma#Head]] [[]] [[ x ]]");
     assert_eq!(l, vec!["Atlas", "Notes/Beta", "Gamma", "x"]);
 }
+
+#[test]
+fn glob_edge_cases_and_no_blowup() {
+    let ex = |p: &str, rel: &str| vault::excluded(p, &rel.to_lowercase());
+    assert!(!ex("**/b.md", "xb.md"), "**/ must stay on segment boundary");
+    assert!(ex("**/b.md", "b.md"));
+    assert!(ex("**/b.md", "a/b.md"));
+    assert!(!ex("a*b", "a/b"));
+    assert!(ex("*özel*", "notlar/Özel Günlük.md"));
+    // Pathological input that would blow up exponential recursion
+    let pat = "*a*a*a*a*a*a*a*a*b";
+    let input = format!("{}{}", "a".repeat(60), "c");
+    assert!(!ex(pat, &input));
+}
+
+#[test]
+fn json_escape_control_and_unicode() {
+    let c = Ctx {
+        agent: "antigravity".into(),
+        session: None,
+        sub: None,
+        sub_type: None,
+        model: Some("gemini\tpro\x07".into()),
+    };
+    let e = Event {
+        op: "write".into(),
+        path: Some("Notes/Şeker \\ \"Test\".md".into()),
+        from: None,
+        tool: Some("edit\nfile".into()),
+    };
+    let raw = log::line(&c, &e, 1798052000000);
+    let v: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(v["path"], "Notes/Şeker \\ \"Test\".md");
+    assert_eq!(v["tool"], "edit\nfile");
+    assert_eq!(v["model"], "gemini\tpro\x07");
+}
+
+#[test]
+fn config_limits_prune_and_stats() {
+    let t = Tmp::vault();
+    t.file(
+        ".agent-pulse/config.json",
+        r#"{"retentionHours": 1, "maxBytes": 65536}"#,
+    );
+    let cfg = vault::load_config(t.p()).unwrap();
+    assert_eq!(cfg.retention_hours, Some(1.0));
+    assert_eq!(cfg.max_bytes, Some(65536));
+
+    let now: u128 = 1_800_000_000_000;
+    let old_ts = now - 2 * 3_600_000;
+    let new_ts = now - 10 * 60_000;
+    let old_line = log::line(&ctx(), &ev("read", "old.md"), old_ts);
+    let new_line = log::line(&ctx(), &ev("write", "new.md"), new_ts);
+    t.file(".agent-pulse/events.1.jsonl", &format!("{old_line}\n"));
+    t.file(".agent-pulse/events.jsonl", &format!("{new_line}\n"));
+
+    let st = log::storage_stats(t.p());
+    assert_eq!(st.event_lines, 2);
+    assert!(st.events_bytes > 0 && st.rotated_bytes > 0);
+    assert_eq!(st.total_bytes, st.events_bytes + st.rotated_bytes);
+
+    let rep = log::prune_vault(t.p(), Some(1.0), Some(65536), now).unwrap();
+    assert_eq!(rep.removed_lines, 1);
+    assert_eq!(rep.kept_lines, 1);
+    assert!(!t.p().join(".agent-pulse/events.1.jsonl").exists());
+    assert_eq!(t.events().len(), 1);
+    assert_eq!(t.events()[0]["path"], "new.md");
+}
+
+#[test]
+fn prune_enforces_max_bytes() {
+    let t = Tmp::vault();
+    let now: u128 = 1_800_000_000_000;
+    let mut lines = Vec::new();
+    for i in 0..800 {
+        let name = format!("note-{i:04}-padding-to-exceed-cap-limit.md");
+        lines.push(log::line(&ctx(), &ev("read", &name), now - 1000 + i));
+    }
+    t.file(
+        ".agent-pulse/events.jsonl",
+        &format!("{}\n", lines.join("\n")),
+    );
+    let rep = log::prune_vault(t.p(), Some(24.0), Some(32 * 1024), now).unwrap();
+    assert!(rep.removed_lines > 0);
+    assert!(rep.bytes_after <= 32 * 1024);
+    assert!(t.events().last().unwrap()["path"]
+        .as_str()
+        .unwrap()
+        .contains("note-0799"));
+}

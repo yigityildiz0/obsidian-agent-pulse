@@ -1,6 +1,6 @@
 [package]
 name = "agent-pulse"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Logs which vault notes your AI coding agents read and write, for the Agent Pulse Obsidian plugin"
 license = "MIT"

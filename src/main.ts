@@ -17,6 +17,7 @@ import { FileTail } from './sources/FileTail';
 import { SourceLoop } from './sources/SourceLoop';
 import { SessionStats } from './stats';
 import { DEFAULTS, mergeSettings, type PulseSettings } from './settings';
+import { measureLogStorage, pruneLogs, readHistoryEvents, type HistoryQuery, type HistoryResult, type LogStorageStats, type PruneResult } from './storage';
 import { throttle, type Throttled, type Timers } from './ui/limits';
 import { Monitor } from './ui/Monitor';
 import { PulseSettingTab, openHookModal } from './ui/SettingsTab';
@@ -52,6 +53,8 @@ export default class AgentPulsePlugin extends Plugin {
 	api!: AgentPulseApi;
 
 	private vaultBase: string | null = null;
+	/** Exclude regexes exposed for bounded history filtering. */
+	excludeRes: RegExp[] = [];
 	/** Only this agent is shown; null = everyone. Not stored. */
 	focus: string | null = null;
 	private liveStats = new SessionStats();
@@ -60,7 +63,6 @@ export default class AgentPulsePlugin extends Plugin {
 	private ui: Throttled | null = null;
 	private vaultTimers = new Set<number>();
 	private claims = new Map<string, number>();
-	private excludeRes: RegExp[] = [];
 	private colorCache = new Map<string, string>();
 	private background = '#1E1E1E';
 	private reducedMotion = false;
@@ -159,10 +161,15 @@ export default class AgentPulsePlugin extends Plugin {
 				void this.saveSettings();
 			}
 			this.registerVaultEvents();
+			void this.writeVaultConfig();
 			this.restartSources();
 			this.overlays.refresh();
 			if (this.settings.monitor.open) this.monitor.show();
 			this.updateStatus();
+			// Lazy startup compaction so disk usage never exceeds the user's configured limits.
+			if (this.vaultBase && this.isVaultSetUp()) {
+				void pruneLogs(this.vaultBase, this.settings.retentionHours, this.settings.maxLogBytes).catch(() => {});
+			}
 		});
 	}
 
@@ -561,7 +568,7 @@ export default class AgentPulsePlugin extends Plugin {
 		}
 	}
 
-	/** Mirror the exclude list into <vault>/.agent-pulse/config.json so CLI writers honour it. */
+	/** Mirror privacy and retention limits into <vault>/.agent-pulse/config.json so the Rust CLI honours them. */
 	async writeVaultConfig(): Promise<void> {
 		if (!this.vaultBase || !this.isVaultSetUp()) return;
 		const file = join(this.vaultBase, DIR, 'config.json');
@@ -572,11 +579,32 @@ export default class AgentPulsePlugin extends Plugin {
 		} catch {
 			/* no config yet */
 		}
-		const next = `${JSON.stringify({ ...cfg, exclude: this.settings.exclude }, null, 2)}\n`;
+		const next = `${JSON.stringify({ ...cfg, exclude: this.settings.exclude, retentionHours: this.settings.retentionHours, maxBytes: this.settings.maxLogBytes }, null, 2)}\n`;
 		try {
 			await fsp.writeFile(file, next, 'utf8');
 		} catch (err) {
 			console.error('Agent Pulse: could not write config.json', err);
+		}
+	}
+
+	async getStorageStats(): Promise<LogStorageStats> {
+		return measureLogStorage(this.vaultBase);
+	}
+
+	async queryHistory(query: HistoryQuery): Promise<HistoryResult> {
+		return readHistoryEvents(this.vaultBase, { ...query, exclude: this.excludeRes });
+	}
+
+	async pruneNow(): Promise<PruneResult | null> {
+		if (!this.vaultBase || !this.isVaultSetUp()) return null;
+		try {
+			const rep = await pruneLogs(this.vaultBase, this.settings.retentionHours, this.settings.maxLogBytes);
+			new Notice(t('noticePruned', { n: rep.removedLines }));
+			this.monitor.onHistoryChanged();
+			return rep;
+		} catch (err) {
+			new Notice(t('noticeLogFailed', { error: err instanceof Error ? err.message : String(err) }));
+			return null;
 		}
 	}
 
@@ -590,6 +618,7 @@ export default class AgentPulsePlugin extends Plugin {
 			this.lanes.clear();
 			this.scene.clear();
 			this.liveStats.clear();
+			this.monitor.onHistoryChanged();
 			this.scheduleUi();
 			new Notice(t('noticeLogCleared'));
 		} catch (err) {

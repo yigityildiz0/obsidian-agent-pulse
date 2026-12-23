@@ -12,6 +12,7 @@ import { t, type StrKey } from '../i18n';
 import { IDLE_MS, type LaneState } from '../lanes';
 import type AgentPulsePlugin from '../main';
 import { Replayer } from '../replay';
+import { formatBytes, type HistoryOpFilter } from '../storage';
 import { StableOrder } from './limits';
 
 const MIN_W = 240;
@@ -85,6 +86,20 @@ interface FeedSlot extends OpText {
 
 interface Els {
 	filter: HTMLElement;
+	warn: HTMLElement;
+	warnText: HTMLElement;
+	recNote: HTMLElement;
+	tabLive: HTMLButtonElement;
+	tabHistory: HTMLButtonElement;
+	livePane: HTMLElement;
+	histPane: HTMLElement;
+	histRange: HTMLSelectElement;
+	histOp: HTMLSelectElement;
+	histAgent: HTMLSelectElement;
+	histSearch: HTMLInputElement;
+	histList: HTMLElement;
+	histMeta: HTMLElement;
+	histStorage: HTMLElement;
 	sum: HTMLElement;
 	sumRead: HTMLElement;
 	sumWritten: HTMLElement;
@@ -188,6 +203,10 @@ export class Monitor extends Component implements Surface {
 	private replayer: Replayer;
 	private filterKey = '';
 	private sumKey = '';
+	private activeTab: 'live' | 'history' = 'live';
+	private dismissedWarnCount = 0;
+	private histTimer = 0;
+	private histSeq = 0;
 	private unregisterSurface: (() => void) | null = null;
 
 	constructor(private readonly plugin: AgentPulsePlugin) {
@@ -275,6 +294,12 @@ export class Monitor extends Component implements Surface {
 		this.sumKey = '';
 		this.demoWasRunning = null;
 		this.demoPct = '';
+		if (this.histTimer) window.clearTimeout(this.histTimer);
+		this.histTimer = 0;
+	}
+
+	onHistoryChanged(): void {
+		if (this.isOpen && this.activeTab === 'history') void this.loadHistory();
 	}
 
 	private build(): void {
@@ -298,7 +323,25 @@ export class Monitor extends Component implements Surface {
 		iconButton(controls, 'x', t('close'), () => this.close());
 
 		const body = root.createDiv({ cls: 'ap-mon-body' });
-		const sum = body.createDiv({ cls: 'ap-sum', attr: { role: 'group', 'aria-label': t('session') } });
+		const recNote = body.createDiv({ cls: 'ap-rec-note', text: t('recStatusNote') });
+		const warn = body.createDiv({ cls: 'ap-warn is-hidden', attr: { role: 'status' } });
+		setIcon(warn.createSpan({ cls: 'ap-warn-icon', attr: { 'aria-hidden': 'true' } }), 'alert-triangle');
+		const warnText = warn.createSpan({ cls: 'ap-warn-text' });
+		const warnDismiss = warn.createEl('button', { cls: 'clickable-icon ap-warn-close', attr: { 'aria-label': t('close'), title: t('close') } });
+		setIcon(warnDismiss, 'x');
+		warnDismiss.addEventListener('click', () => {
+			this.dismissedWarnCount = Math.max(this.dismissedWarnCount, this.activeNonHumanAgents(Date.now()).length);
+			warn.addClass('is-hidden');
+		});
+
+		const tabs = body.createDiv({ cls: 'ap-tabs', attr: { role: 'tablist' } });
+		const tabLive = tabs.createEl('button', { cls: 'ap-tab is-active', text: t('tabLive'), attr: { role: 'tab', 'aria-selected': 'true' } });
+		const tabHistory = tabs.createEl('button', { cls: 'ap-tab', text: t('tabHistory'), attr: { role: 'tab', 'aria-selected': 'false' } });
+		tabLive.addEventListener('click', () => this.switchTab('live'));
+		tabHistory.addEventListener('click', () => this.switchTab('history'));
+
+		const livePane = body.createDiv({ cls: 'ap-tab-pane' });
+		const sum = livePane.createDiv({ cls: 'ap-sum', attr: { role: 'group', 'aria-label': t('session') } });
 		const cell = (key: StrKey): HTMLElement => {
 			const c = sum.createDiv({ cls: 'ap-sum-cell', attr: { title: t(key) } });
 			const n = c.createDiv({ cls: 'ap-sum-n', text: '0' });
@@ -308,10 +351,10 @@ export class Monitor extends Component implements Surface {
 		const sumRead = cell('sumRead');
 		const sumWritten = cell('sumWritten');
 		const sumSearches = cell('sumSearches');
-		const filter = body.createDiv({ cls: 'ap-filter is-hidden', attr: { role: 'group', 'aria-label': t('agents') } });
-		const lanes = body.createDiv({ cls: 'ap-lanes', attr: { role: 'list', 'aria-label': t('agents') } });
-		const lanesMore = body.createDiv({ cls: 'ap-lanes-more' });
-		const empty = body.createDiv({ cls: 'ap-empty' });
+		const filter = livePane.createDiv({ cls: 'ap-filter is-hidden', attr: { role: 'group', 'aria-label': t('agents') } });
+		const lanes = livePane.createDiv({ cls: 'ap-lanes', attr: { role: 'list', 'aria-label': t('agents') } });
+		const lanesMore = livePane.createDiv({ cls: 'ap-lanes-more' });
+		const empty = livePane.createDiv({ cls: 'ap-empty' });
 		setIcon(empty.createSpan({ cls: 'ap-empty-icon', attr: { 'aria-hidden': 'true' } }), 'activity');
 		empty.createSpan({ cls: 'ap-empty-text', text: t('emptyTitle') });
 		const demoLink = empty.createEl('button', { cls: 'ap-link', text: t('startDemo') });
@@ -319,7 +362,7 @@ export class Monitor extends Component implements Surface {
 		const connect = empty.createEl('button', { cls: 'ap-link ap-link-quiet', text: t('secConnect') });
 		connect.addEventListener('click', () => this.plugin.openSettings());
 
-		const details = body.createDiv({ cls: 'ap-details' });
+		const details = livePane.createDiv({ cls: 'ap-details' });
 		const miniSec = details.createDiv({ cls: 'ap-mon-section' });
 		miniSec.createDiv({ cls: 'ap-mon-heading', text: t('miniMap') });
 		const mini = miniSec.createEl('canvas', { cls: 'ap-mini', attr: { role: 'img', 'aria-label': t('miniMap') } });
@@ -329,6 +372,88 @@ export class Monitor extends Component implements Surface {
 		const feedSec = details.createDiv({ cls: 'ap-mon-section' });
 		feedSec.createDiv({ cls: 'ap-mon-heading', text: t('recentEvents') });
 		const feed = feedSec.createDiv({ cls: 'ap-feed', attr: { role: 'list' } });
+
+		const replaySec = details.createDiv({ cls: 'ap-mon-section ap-replay-sec' });
+		replaySec.createDiv({ cls: 'ap-mon-heading', text: t('replayHeading') });
+		const replay = replaySec.createDiv({ cls: 'ap-replay' });
+		const playBtn = iconButton(replay, 'play', t('replayPlay'), () => this.togglePlay());
+		const scrub = replay.createEl('input', {
+			cls: 'ap-scrub',
+			type: 'range',
+			attr: { min: '0', max: '1000', step: '1', value: '1000', 'aria-label': t('replayPosition'), title: t('replayPosition') },
+		});
+		scrub.addEventListener('input', () => {
+			const r = this.replayer.range();
+			if (r) this.replayer.seek(r[0] + ((r[1] - r[0]) * Number(scrub.value)) / 1000);
+		});
+		const speedSel = replay.createEl('select', { cls: 'dropdown ap-speed', attr: { 'aria-label': t('replaySpeed'), title: t('replaySpeed') } });
+		for (const sp of SPEEDS) speedSel.createEl('option', { value: String(sp), text: `${sp}×` });
+		speedSel.value = String(this.replayer.speed);
+		speedSel.addEventListener('change', () => (this.replayer.speed = Number(speedSel.value) || 1));
+		const when = replay.createSpan({ cls: 'ap-when' });
+
+		// History tab: lazy-loaded from disk only when opened.
+		const histPane = body.createDiv({ cls: 'ap-tab-pane ap-hist-pane is-hidden' });
+		const histControls = histPane.createDiv({ cls: 'ap-hist-controls' });
+		const histRange = histControls.createEl('select', { cls: 'dropdown ap-hist-sel', attr: { 'aria-label': t('historyRange') } });
+		for (const [val, key] of [
+			['0.25', 'dur15m'],
+			['1', 'dur1h'],
+			['6', 'dur6h'],
+			['24', 'dur24h'],
+			['168', 'dur7d'],
+			['720', 'dur30d'],
+			['0', 'durAll'],
+		] as const) histRange.createEl('option', { value: val, text: t(key) });
+		histRange.value = String(s.retentionHours <= 720 ? s.retentionHours : 168);
+		const histOp = histControls.createEl('select', { cls: 'dropdown ap-hist-sel', attr: { 'aria-label': t('historyOp') } });
+		for (const [val, key] of [
+			['all', 'filterAll'],
+			['write', 'histOpWrite'],
+			['read', 'histOpRead'],
+			['search', 'histOpSearch'],
+		] as const) histOp.createEl('option', { value: val, text: t(key) });
+		const histAgent = histControls.createEl('select', { cls: 'dropdown ap-hist-sel', attr: { 'aria-label': t('agents') } });
+		histAgent.createEl('option', { value: '', text: t('filterAll') });
+		const histSearch = histPane.createEl('input', {
+			cls: 'ap-hist-search',
+			type: 'text',
+			attr: { placeholder: t('historySearch'), spellcheck: 'false' },
+		});
+		const histMeta = histPane.createDiv({ cls: 'ap-hist-meta' });
+		const histList = histPane.createDiv({ cls: 'ap-hist-list', attr: { role: 'list' } });
+		const histFoot = histPane.createDiv({ cls: 'ap-hist-foot' });
+		const histStorage = histFoot.createSpan({ cls: 'ap-hist-storage' });
+		const histBtns = histFoot.createDiv({ cls: 'ap-hist-foot-btns' });
+		const pruneBtn = histBtns.createEl('button', { cls: 'ap-mini-btn', text: t('pruneBtn') });
+		pruneBtn.addEventListener('click', () => void this.plugin.pruneNow());
+		const clearBtn = histBtns.createEl('button', { cls: 'ap-mini-btn mod-warning', text: t('clearBtn') });
+		let clearArmed = false;
+		clearBtn.addEventListener('click', () => {
+			if (!clearArmed) {
+				clearArmed = true;
+				clearBtn.setText(t('clearConfirm'));
+				window.setTimeout(() => {
+					clearArmed = false;
+					clearBtn.setText(t('clearBtn'));
+				}, 4000);
+				return;
+			}
+			clearArmed = false;
+			clearBtn.setText(t('clearBtn'));
+			void this.plugin.clearLog();
+		});
+		const scheduleHist = () => {
+			if (this.histTimer) window.clearTimeout(this.histTimer);
+			this.histTimer = window.setTimeout(() => {
+				this.histTimer = 0;
+				void this.loadHistory();
+			}, 120);
+		};
+		histRange.addEventListener('change', () => void this.loadHistory());
+		histOp.addEventListener('change', () => void this.loadHistory());
+		histAgent.addEventListener('change', () => void this.loadHistory());
+		histSearch.addEventListener('input', scheduleHist);
 
 		// Demo strip: only while a demo is running or finished, until "Close demo".
 		const demo = root.createDiv({ cls: 'ap-demo is-hidden', attr: { role: 'group', 'aria-label': t('startDemo') } });
@@ -353,29 +478,63 @@ export class Monitor extends Component implements Surface {
 		setIcon(detailsBtn.createSpan({ cls: 'ap-details-chevron' }), 'chevron-right');
 		detailsBtn.createSpan({ cls: 'ap-details-label', text: t('details') });
 		detailsBtn.addEventListener('click', () => this.setDetails(!this.details));
-		const replay = footer.createDiv({ cls: 'ap-replay' });
-		const playBtn = iconButton(replay, 'play', t('replayPlay'), () => this.togglePlay());
-		const scrub = replay.createEl('input', {
-			cls: 'ap-scrub',
-			type: 'range',
-			attr: { min: '0', max: '1000', step: '1', value: '1000', 'aria-label': t('replayPosition'), title: t('replayPosition') },
-		});
-		scrub.addEventListener('input', () => {
-			const r = this.replayer.range();
-			if (r) this.replayer.seek(r[0] + ((r[1] - r[0]) * Number(scrub.value)) / 1000);
-		});
-		const speedSel = replay.createEl('select', { cls: 'dropdown ap-speed', attr: { 'aria-label': t('replaySpeed'), title: t('replaySpeed') } });
-		for (const sp of SPEEDS) speedSel.createEl('option', { value: String(sp), text: `${sp}×` });
-		speedSel.value = String(this.replayer.speed);
-		speedSel.addEventListener('change', () => (this.replayer.speed = Number(speedSel.value) || 1));
-		const when = replay.createSpan({ cls: 'ap-when' });
+		footer.createSpan({ cls: 'ap-footer-spacer' });
+		const histFootQuick = footer.createEl('button', { cls: 'ap-details-toggle ap-footer-hist-btn', text: t('tabHistory') });
+		histFootQuick.addEventListener('click', () => this.switchTab(this.activeTab === 'live' ? 'history' : 'live'));
 
 		const pill = root.createEl('button', { cls: 'ap-mon-pill', attr: { 'aria-label': t('expand'), title: t('expand') } });
 		const pillDot = pill.createSpan({ cls: 'ap-live-dot', attr: { 'aria-hidden': 'true' } });
 		const pillText = pill.createSpan({ cls: 'ap-pill-text' });
 		const resize = root.createDiv({ cls: 'ap-mon-resize', attr: { role: 'separator', tabindex: '0', 'aria-label': t('resizeTip'), title: t('resizeTip') } });
 
-		this.els = { filter, sum, sumRead, sumWritten, sumSearches, top, topSec, live, styleSel, moreBtn, lanes, lanesMore, empty, demoLink, demo, demoText, demoTime, demoFill, demoMain, demoMainLabel, demoClose, mini, feed, detailsBtn, playBtn, scrub, speedSel, when, pill, pillDot, pillText, resize };
+		this.els = {
+			filter,
+			warn,
+			warnText,
+			recNote,
+			tabLive,
+			tabHistory,
+			livePane,
+			histPane,
+			histRange,
+			histOp,
+			histAgent,
+			histSearch,
+			histList,
+			histMeta,
+			histStorage,
+			sum,
+			sumRead,
+			sumWritten,
+			sumSearches,
+			top,
+			topSec,
+			live,
+			styleSel,
+			moreBtn,
+			lanes,
+			lanesMore,
+			empty,
+			demoLink,
+			demo,
+			demoText,
+			demoTime,
+			demoFill,
+			demoMain,
+			demoMainLabel,
+			demoClose,
+			mini,
+			feed,
+			detailsBtn,
+			playBtn,
+			scrub,
+			speedSel,
+			when,
+			pill,
+			pillDot,
+			pillText,
+			resize,
+		};
 
 		session.registerDomEvent(header, 'pointerdown', (e) => this.startDrag(e, header));
 		session.registerDomEvent(pill, 'pointerdown', (e) => this.startDrag(e, pill));
@@ -589,6 +748,8 @@ export class Monitor extends Component implements Surface {
 		if (s.monitor.collapsed) return;
 
 		this.updateDemo();
+		this.updateStatusAndWarn(now);
+		if (this.activeTab === 'history') return;
 		this.renderFilter(now);
 		this.renderSummary();
 		this.renderLanes(p.visibleLanes(now, LANE_WINDOW_MS), now);
@@ -597,6 +758,108 @@ export class Monitor extends Component implements Surface {
 		this.renderFeed(now);
 		this.updateMiniNodes();
 		this.drawMini(now);
+	}
+
+	private switchTab(tab: 'live' | 'history'): void {
+		const els = this.els;
+		if (!els || this.activeTab === tab) return;
+		this.activeTab = tab;
+		const isHist = tab === 'history';
+		els.tabLive.toggleClass('is-active', !isHist);
+		els.tabHistory.toggleClass('is-active', isHist);
+		els.tabLive.setAttr('aria-selected', String(!isHist));
+		els.tabHistory.setAttr('aria-selected', String(isHist));
+		els.livePane.toggleClass('is-hidden', isHist);
+		els.histPane.toggleClass('is-hidden', !isHist);
+		if (isHist) void this.loadHistory();
+		else this.refresh();
+	}
+
+	private activeNonHumanAgents(now: number): string[] {
+		const seen = new Set<string>();
+		for (const l of this.plugin.lanes.active(now, 5 * 60_000)) {
+			if (l.agent !== 'human' && !l.sub) seen.add(l.agent);
+		}
+		return [...seen].sort();
+	}
+
+	private updateStatusAndWarn(now: number): void {
+		const els = this.els;
+		if (!els) return;
+		const paused = this.plugin.bus.paused;
+		setTextIfChanged(els.recNote, t(paused ? 'recStatusPaused' : 'recStatusNote'));
+		els.recNote.toggleClass('is-paused', paused);
+		const threshold = this.plugin.settings.multiAgentWarnAt;
+		const agents = this.activeNonHumanAgents(now);
+		const showWarn = threshold > 0 && agents.length >= threshold && agents.length > this.dismissedWarnCount;
+		if (agents.length < threshold) this.dismissedWarnCount = 0;
+		els.warn.toggleClass('is-hidden', !showWarn);
+		if (showWarn) {
+			const list = agents.map((a) => shortName(a)).join(', ');
+			setTextIfChanged(els.warnText, t('multiAgentWarn', { n: agents.length, agents: list }));
+		}
+	}
+
+	private async loadHistory(): Promise<void> {
+		const els = this.els;
+		if (!els || !this.root) return;
+		const seq = ++this.histSeq;
+		const hours = Number(els.histRange.value);
+		const sinceMs = Number.isFinite(hours) && hours > 0 ? hours * 3_600_000 : 0;
+		const op = els.histOp.value as HistoryOpFilter;
+		const agent = els.histAgent.value || null;
+		const search = els.histSearch.value;
+		const [res, storage] = await Promise.all([
+			this.plugin.queryHistory({ sinceMs, op, agent, search, limit: 150 }),
+			this.plugin.getStorageStats(),
+		]);
+		if (seq !== this.histSeq || !this.els) return;
+
+		// Keep agent dropdown synced while preserving selection.
+		const curAgent = els.histAgent.value;
+		const opts = ['', ...res.agents];
+		const existing = Array.from(els.histAgent.options).map((o) => o.value);
+		if (existing.join('|') !== opts.join('|')) {
+			els.histAgent.empty();
+			els.histAgent.createEl('option', { value: '', text: t('filterAll') });
+			for (const a of res.agents) els.histAgent.createEl('option', { value: a, text: displayName(a) });
+			els.histAgent.value = opts.includes(curAgent) ? curAgent : '';
+		}
+
+		setTextIfChanged(
+			els.histMeta,
+			res.truncated ? t('historyCountMore', { n: res.events.length, total: res.totalMatched }) : t('historyCount', { n: res.totalMatched }),
+		);
+		const capStr = formatBytes(this.plugin.settings.maxLogBytes);
+		setTextIfChanged(els.histStorage, t('storageBrief', { used: formatBytes(storage.pulseBytes), cap: capStr }));
+
+		els.histList.empty();
+		if (res.events.length === 0) {
+			els.histList.createDiv({ cls: 'ap-hist-empty', text: t('historyEmpty') });
+			return;
+		}
+		const now = Date.now();
+		const blur = this.plugin.settings.blurNames;
+		for (const ev of res.events) {
+			const item = els.histList.createEl('button', { cls: 'ap-hist-item', attr: { role: 'listitem' } });
+			item.setCssProps({ '--ap-color': this.plugin.colorFor(ev.agent, ev.sub) });
+			item.createSpan({ cls: 'ap-dot', attr: { 'aria-hidden': 'true' } });
+			const body = item.createSpan({ cls: 'ap-hist-body' });
+			const top = body.createSpan({ cls: 'ap-hist-top' });
+			top.createSpan({ cls: 'ap-hist-agent', text: displayName(ev.agent) });
+			const op = opText(top.createSpan({ cls: 'ap-hist-op' }));
+			const sentence = setOpText(op, ev.op, ev.path);
+			op.before.data = ` ${op.before.data}`;
+			const metaParts: string[] = [];
+			if (ev.tool) metaParts.push(ev.tool);
+			if (ev.model) metaParts.push(ev.model);
+			if (metaParts.length > 0) body.createSpan({ cls: 'ap-hist-sub', text: metaParts.join(' · ') });
+			const timeEl = item.createSpan({ cls: 'ap-feed-time', text: timeAgo(ev.ts, now) });
+			timeEl.setAttr('title', new Date(ev.ts).toLocaleString());
+			item.setAttr('title', blur ? displayName(ev.agent) : `${displayName(ev.agent)} ${sentence}`);
+			if (ev.path) item.addEventListener('click', () => this.plugin.openNote(ev.path!));
+			else item.addClass('is-static');
+		}
 	}
 
 	/** One button per agent seen lately; only when there is something to choose. */

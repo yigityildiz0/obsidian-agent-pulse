@@ -40,6 +40,8 @@ agent-pulse doctor                  # check vaults, config, write access, last e
 | `vaults` | List registered vaults and their state (`ok`, `paused`, `not opted in`, `missing`). |
 | `snippet <harness>` | Print the hook config and the file it belongs in. Harnesses: `claude`, `codex`, `gemini`, `antigravity`, `qwen`, `kimi`, `cursor`, `copilot`, `crush`, `droid`, `opencode`. |
 | `doctor` | Check the registry, opt-in folder, `config.json`, write access and the last five events. |
+| `stats [--vault V] [--json]` | Show event line count and disk usage (`events.jsonl`, `events.1.jsonl`, legacy log) as text or JSON. |
+| `prune [--vault V] [--hours H] [--max-bytes B] [--json]` | Atomically drop events older than `H` hours and trim oldest lines until total bytes fit under `B` (removes rotated `events.1.jsonl`). Defaults to each vault's `config.json` limits. |
 | `demo --vault V [--seconds 30]` | Write simulated agent activity (a main agent, two subagents, Codex and Antigravity) walking your linked notes. |
 | `--version`, `--help` | Version and usage. |
 
@@ -61,6 +63,19 @@ A line is written only if all of these hold:
 - `<vault>/.agent-pulse/config.json` parses (a malformed file stops logging for that vault).
 
 Session and subagent ids are hashed (first 12 hex characters of SHA-256). Note contents, prompts and absolute paths are never written. The log rotates to `events.1.jsonl` at 512 KiB, and the CLI refuses to write through a symlink or hard link.
+
+Optional limits in `<vault>/.agent-pulse/config.json`:
+
+```json
+{
+  "exclude": ["Private/**"],
+  "extensions": ["md", "canvas", "base"],
+  "retentionHours": 168,
+  "maxBytes": 2097152
+}
+```
+
+When `retentionHours` or `maxBytes` is set, normal appends remain O(1) and atomic pruning runs automatically on log rotation (or immediately via `agent-pulse prune`). In `0.2.0`, glob matching uses an iterative checkpoint algorithm (no exponential backtracking) and event lines are serialized directly into a reusable string buffer with zero temporary allocations.
 
 Event format: [PROTOCOL.md](../PROTOCOL.md). Hook snippets and support status: [docs/HARNESSES.md](../docs/HARNESSES.md).
 

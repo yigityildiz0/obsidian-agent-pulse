@@ -15,6 +15,7 @@ export interface FileTailOptions {
 }
 
 const NL = 0x0a;
+const EMPTY_BUF = Buffer.alloc(0);
 const MAX_CHUNK = 1024 * 1024;
 /** A line longer than this is garbage (the parser rejects it anyway); never buffer more. */
 const MAX_LINE = 64 * 1024;
@@ -97,8 +98,8 @@ export class FileTail {
 	}
 
 	private forgetLine(): void {
-		this.partial = Buffer.alloc(0);
-		this.sig = Buffer.alloc(0);
+		this.partial = EMPTY_BUF;
+		this.sig = EMPTY_BUF;
 		this.skipping = false;
 	}
 
@@ -136,7 +137,7 @@ export class FileTail {
 	private flushPartial(): void {
 		if (this.partial.length) {
 			const line = this.partial.toString('utf8');
-			this.partial = Buffer.alloc(0);
+			this.partial = EMPTY_BUF;
 			if (line.trim()) this.deliver(line, false);
 		}
 	}
@@ -192,6 +193,6 @@ export class FileTail {
 
 	private keepPartial(rest: Buffer): void {
 		this.skipping = rest.length > MAX_LINE;
-		this.partial = this.skipping ? Buffer.alloc(0) : Buffer.from(rest);
+		this.partial = this.skipping || rest.length === 0 ? EMPTY_BUF : Buffer.from(rest);
 	}
 }

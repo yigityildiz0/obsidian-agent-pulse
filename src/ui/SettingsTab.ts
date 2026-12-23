@@ -7,7 +7,8 @@ import { drawScene, familyShape, type Pt } from '../effects/draw';
 import { Scene, STYLES, type StyleName } from '../effects/Scene';
 import { QUALITY_PREFS, type QualityPref } from '../effects/quality';
 import { LANGS, t, type LangPref, type StrKey } from '../i18n';
-import { DEFAULTS, DENSITIES, type Density } from '../settings';
+import { DEFAULTS, DENSITIES, MAX_LOG_BYTES_OPTIONS, MULTI_WARN_OPTIONS, RETENTION_OPTIONS, type Density } from '../settings';
+import { formatBytes } from '../storage';
 import type AgentPulsePlugin from '../main';
 import { STYLE_KEYS } from './Monitor';
 import { renderSnippets } from './snippets';
@@ -132,6 +133,7 @@ export class HookModal extends Modal {
 export class PulseSettingTab extends PluginSettingTab {
 	private preview: StylePreview | null = null;
 	private excludeTimer = 0;
+	private storageDescEl: HTMLElement | null = null;
 
 	constructor(
 		app: App,
@@ -230,9 +232,10 @@ export class PulseSettingTab extends PluginSettingTab {
 				});
 			});
 
-		// Sources
+		// Recording & History
 		new Setting(containerEl).setName(t('secSources')).setHeading();
 		this.toggle(containerEl, 'enabled', 'enabled', 'enabledDesc', () => p.restartSources());
+		this.toggle(containerEl, 'showVaultChanges', 'vaultChanges', 'vaultChangesDesc', () => {});
 		new Setting(containerEl)
 			.setName(t('legacy'))
 			.setDesc(t('legacyDesc'))
@@ -243,7 +246,66 @@ export class PulseSettingTab extends PluginSettingTab {
 					p.restartSources();
 				}),
 			);
-		this.toggle(containerEl, 'showVaultChanges', 'vaultChanges', 'vaultChangesDesc', () => {});
+		containerEl.createEl('p', { cls: 'setting-item-description ap-rec-info', text: t('recStatusLong') });
+
+		const retLabels: Record<number, StrKey> = {
+			0.25: 'dur15m',
+			1: 'dur1h',
+			6: 'dur6h',
+			24: 'dur24h',
+			168: 'dur7d',
+			720: 'dur30d',
+		};
+		new Setting(containerEl)
+			.setName(t('retentionTitle'))
+			.setDesc(t('retentionDesc'))
+			.addDropdown((d) => {
+				for (const h of RETENTION_OPTIONS) d.addOption(String(h), t(retLabels[h] ?? 'dur7d'));
+				d.setValue(RETENTION_OPTIONS.includes(s.retentionHours) ? String(s.retentionHours) : '168').onChange(async (v) => {
+					s.retentionHours = Number(v) || DEFAULTS.retentionHours;
+					await p.saveSettings();
+					await p.writeVaultConfig();
+				});
+			});
+		new Setting(containerEl)
+			.setName(t('maxLogSizeTitle'))
+			.setDesc(t('maxLogSizeDesc'))
+			.addDropdown((d) => {
+				for (const b of MAX_LOG_BYTES_OPTIONS) d.addOption(String(b), formatBytes(b));
+				d.setValue(MAX_LOG_BYTES_OPTIONS.includes(s.maxLogBytes) ? String(s.maxLogBytes) : String(DEFAULTS.maxLogBytes)).onChange(async (v) => {
+					s.maxLogBytes = Number(v) || DEFAULTS.maxLogBytes;
+					await p.saveSettings();
+					await p.writeVaultConfig();
+					void this.refreshStorage();
+				});
+			});
+		new Setting(containerEl)
+			.setName(t('multiWarnTitle'))
+			.setDesc(t('multiWarnDesc'))
+			.addDropdown((d) => {
+				for (const n of MULTI_WARN_OPTIONS) d.addOption(String(n), n === 0 ? t('optOff') : t('multiWarnOpt', { n }));
+				d.setValue(MULTI_WARN_OPTIONS.includes(s.multiAgentWarnAt) ? String(s.multiAgentWarnAt) : String(DEFAULTS.multiAgentWarnAt)).onChange(async (v) => {
+					s.multiAgentWarnAt = Number(v);
+					await p.saveSettings();
+					p.scheduleUi();
+				});
+			});
+
+		// Storage & Cleanup
+		new Setting(containerEl).setName(t('secStorage')).setHeading();
+		const storageRow = new Setting(containerEl).setName(t('storageTitle')).setDesc('…');
+		this.storageDescEl = storageRow.descEl;
+		storageRow.addButton((b) =>
+			b.setButtonText(t('pruneBtn')).onClick(async () => {
+				await p.pruneNow();
+				void this.refreshStorage();
+			}),
+		);
+		void this.refreshStorage();
+		this.confirmed(new Setting(containerEl).setName(t('clearLog')).setDesc(t('clearLogDesc')), t('clearBtn'), async () => {
+			await p.clearLog();
+			void this.refreshStorage();
+		});
 
 		// Look
 		new Setting(containerEl).setName(t('secLook')).setHeading();
@@ -355,7 +417,6 @@ export class PulseSettingTab extends PluginSettingTab {
 						}, 600);
 					});
 			});
-		this.confirmed(new Setting(containerEl).setName(t('clearLog')).setDesc(t('clearLogDesc')), t('clearBtn'), () => p.clearLog());
 
 		// Connect agents
 		new Setting(containerEl).setName(t('secConnect')).setHeading();
@@ -443,7 +504,23 @@ export class PulseSettingTab extends PluginSettingTab {
 		}
 	}
 
+	private async refreshStorage(): Promise<void> {
+		const el = this.storageDescEl;
+		if (!el) return;
+		const st = await this.plugin.getStorageStats();
+		if (this.storageDescEl !== el) return;
+		const parts = [
+			t('storageDetail', {
+				used: formatBytes(st.pulseBytes),
+				cap: formatBytes(this.plugin.settings.maxLogBytes),
+			}),
+		];
+		if (st.legacyBytes > 0) parts.push(`Cortex: ${formatBytes(st.legacyBytes)}`);
+		el.setText(parts.join(' · '));
+	}
+
 	hide(): void {
+		this.storageDescEl = null;
 		this.preview?.destroy();
 		this.preview = null;
 		window.clearTimeout(this.excludeTimer);

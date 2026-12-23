@@ -16,12 +16,29 @@ export interface MonitorGeom {
 export type Density = 'comfortable' | 'compact';
 export const DENSITIES: readonly Density[] = ['comfortable', 'compact'];
 
+export const RETENTION_OPTIONS: readonly number[] = [0.25, 1, 6, 24, 168, 720];
+export const MAX_LOG_BYTES_OPTIONS: readonly number[] = [
+	512 * 1024,
+	1024 * 1024,
+	2 * 1024 * 1024,
+	5 * 1024 * 1024,
+	10 * 1024 * 1024,
+	25 * 1024 * 1024,
+];
+export const MULTI_WARN_OPTIONS: readonly number[] = [0, 2, 3, 4, 5];
+
 export interface PulseSettings {
 	language: LangPref;
 	enabled: boolean;
 	/** undefined = decide on first load (on if the legacy file exists). */
 	legacyCortex?: boolean;
 	showVaultChanges: boolean;
+	/** How many hours of events to retain on disk (mirrored to config.json for the Rust CLI). */
+	retentionHours: number;
+	/** Maximum total bytes across events.jsonl + events.1.jsonl (mirrored to config.json). */
+	maxLogBytes: number;
+	/** Warn in the monitor when this many distinct agents/sessions are active at once (0 = off). */
+	multiAgentWarnAt: number;
 	style: StyleName;
 	durationMs: number;
 	intensity: number;
@@ -46,6 +63,9 @@ export const DEFAULTS: PulseSettings = {
 	language: 'auto',
 	enabled: true,
 	showVaultChanges: true,
+	retentionHours: 168, // 7 days
+	maxLogBytes: 2 * 1024 * 1024, // 2 MB
+	multiAgentWarnAt: 3,
 	style: 'comet',
 	durationMs: 1800,
 	intensity: 1,
@@ -77,6 +97,11 @@ export function mergeSettings(raw: unknown): PulseSettings {
 		language: typeof o.language === 'string' ? (o.language as LangPref) : DEFAULTS.language,
 		enabled: bool(o.enabled, DEFAULTS.enabled),
 		showVaultChanges: bool(o.showVaultChanges, DEFAULTS.showVaultChanges),
+		retentionHours: typeof o.retentionHours === 'number' && Number.isFinite(o.retentionHours) && o.retentionHours > 0
+			? Math.max(0.25, Math.min(24 * 365, o.retentionHours))
+			: DEFAULTS.retentionHours,
+		maxLogBytes: Math.round(clampNum(o.maxLogBytes, 64 * 1024, 100 * 1024 * 1024, DEFAULTS.maxLogBytes)),
+		multiAgentWarnAt: Math.round(clampNum(o.multiAgentWarnAt, 0, 12, DEFAULTS.multiAgentWarnAt)),
 		style: STYLES.includes(o.style as StyleName) ? (o.style as StyleName) : DEFAULTS.style,
 		durationMs: clampNum(o.durationMs, 400, 6000, DEFAULTS.durationMs),
 		intensity: clampNum(o.intensity, 0.2, 1.5, DEFAULTS.intensity),
