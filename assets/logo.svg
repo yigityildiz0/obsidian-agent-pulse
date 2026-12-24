@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="512" height="512">
+  <defs>
+    <linearGradient id="pbg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0B2A30"/>
+      <stop offset="100%" stop-color="#041013"/>
+    </linearGradient>
+    <radialGradient id="pglow" cx="50%" cy="50%" r="48%">
+      <stop offset="0%" stop-color="#2DD4BF" stop-opacity="0.25"/>
+      <stop offset="100%" stop-color="#041013" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gem" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E4E56" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#0B2328" stop-opacity="0.95"/>
+    </linearGradient>
+    <linearGradient id="wave" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#14B8A6"/>
+      <stop offset="48%" stop-color="#2DD4BF"/>
+      <stop offset="72%" stop-color="#67E8F9"/>
+      <stop offset="100%" stop-color="#0EA5E9"/>
+    </linearGradient>
+    <filter id="wGlow" x="-25%" y="-35%" width="150%" height="170%">
+      <feGaussianBlur stdDeviation="5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#pbg)"/>
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#pglow)"/>
+  <rect x="9" y="9" width="238" height="238" rx="57" fill="none" stroke="#5EEAD4" stroke-opacity="0.18" stroke-width="2"/>
+  <!-- Hexagonal Obsidian-style vault crystal -->
+  <polygon points="128,44 196,86 196,170 128,212 60,170 60,86" fill="url(#gem)" stroke="#5EEAD4" stroke-opacity="0.45" stroke-width="3.2" stroke-linejoin="round"/>
+  <polyline points="128,44 128,212" fill="none" stroke="#99F6E4" stroke-opacity="0.13" stroke-width="2"/>
+  <polyline points="60,86 128,128 196,86" fill="none" stroke="#99F6E4" stroke-opacity="0.16" stroke-width="2"/>
+  <!-- Crisp heartbeat / agent read-write pulse line piercing crystal -->
+  <g filter="url(#wGlow)">
+    <polyline points="34,132 82,132 96,132 108,108 122,162 138,76 154,148 166,132 222,132"
+              fill="none" stroke="url(#wave)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Warm amber trail spark at peak -->
+    <circle cx="138" cy="76" r="7.5" fill="#FBBF24"/>
+    <circle cx="138" cy="76" r="3" fill="#FFFBEB"/>
+  </g>
+</svg>

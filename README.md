@@ -4,6 +4,10 @@
 
 # Agent Pulse
 
+<p align="center">
+  <img src="assets/logo.svg" width="112" height="112" alt="Agent Pulse logo">
+</p>
+
 Watch your AI coding agents read and write your Obsidian vault, live.
 
 [![Latest release](https://img.shields.io/github/v/release/yigityildiz0/obsidian-agent-pulse)](https://github.com/yigityildiz0/obsidian-agent-pulse/releases/latest)
