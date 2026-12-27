@@ -233,4 +233,5 @@ export const ZH: Dict = {
 	retentionProfileBalanced: '均衡（7 天 / 2 MB）· 推荐',
 	retentionProfileExtended: '扩展（30 天 / 5 MB）',
 	retentionProfileCustom: '自定义',
+	noticeConfigUnreadable: 'Agent Pulse：无法读取 .agent-pulse/config.json，其中的排除路径在此未生效。请修正该文件；文件未被改动。',
 };

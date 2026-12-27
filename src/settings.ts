@@ -98,11 +98,27 @@ export const DEFAULTS: PulseSettings = {
 	monitor: { open: false, collapsed: false, details: false, x: -1, y: -1, w: 380, h: 480 },
 };
 
-/** Excluded paths of a vault config added to those of the settings; returns `own` itself when nothing is new. */
-export function mergeExclude(own: string[], config: unknown): string[] {
-	const raw = config && typeof config === 'object' ? (config as { exclude?: unknown }).exclude : undefined;
-	const more = Array.isArray(raw) ? raw.filter((g): g is string => typeof g === 'string' && !!g.trim() && !own.includes(g)) : [];
-	return more.length ? [...own, ...more] : own;
+/**
+ * What to write into the vault's config.json, and the excluded paths to use from now on.
+ * `text` is the file as it is (null = no file), `known` the list it had when we last saw it (null = first look).
+ * Paths that somebody else added to the file join the settings; paths the user removed in the settings stay removed.
+ * A file that cannot be read is left alone (`cfg` null): overwriting it would throw a privacy list away.
+ */
+export function planConfig(text: string | null, own: string[], known: string[] | null): { cfg: Record<string, unknown> | null; exclude: string[] } {
+	if (text === null) return { cfg: {}, exclude: own };
+	let doc: unknown;
+	try {
+		doc = JSON.parse(text.replace(/^\uFEFF/, ''));
+	} catch {
+		return { cfg: null, exclude: own };
+	}
+	if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return { cfg: null, exclude: own };
+	const cfg = doc as Record<string, unknown>;
+	const raw = cfg['exclude'] ?? [];
+	if (!Array.isArray(raw) || !raw.every((g) => typeof g === 'string')) return { cfg: null, exclude: own }; // same rule as the CLI
+	const list = raw.filter((g) => !!g.trim());
+	const added = list.filter((g) => !own.includes(g) && !known?.includes(g));
+	return { cfg, exclude: added.length ? [...own, ...added] : own };
 }
 
 const clampNum = (v: unknown, lo: number, hi: number, d: number) =>

@@ -232,4 +232,5 @@ export const EN = {
 	retentionProfileBalanced: 'Balanced (7 days / 2 MB) · Recommended',
 	retentionProfileExtended: 'Extended (30 days / 5 MB)',
 	retentionProfileCustom: 'Custom',
+	noticeConfigUnreadable: 'Agent Pulse: .agent-pulse/config.json cannot be read, so its excluded paths are not applied here. Fix the file; it was left unchanged.',
 };

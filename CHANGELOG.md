@@ -2,6 +2,11 @@
 
 All notable changes to this project are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin follows [Semantic Versioning](https://semver.org/). The command line tool is versioned separately and released with `cli-v*` tags.
 
+## [1.3.1] - 2026-12-27
+
+### Fixed
+- **Privacy**: a `.agent-pulse/config.json` that cannot be read (stray comma, byte order mark) is no longer overwritten, so its `exclude` list is never lost. Paths added to the file while Obsidian is running are taken over too, and paths removed in the settings stay removed.
+
 ## [1.3.0] - 2026-12-27
 
 ### Added

@@ -233,4 +233,5 @@ export const ES: Dict = {
 	retentionProfileBalanced: 'Equilibrado (7 días / 2 MB) · Recomendado',
 	retentionProfileExtended: 'Amplio (30 días / 5 MB)',
 	retentionProfileCustom: 'Personalizado',
+	noticeConfigUnreadable: 'Agent Pulse: no se puede leer .agent-pulse/config.json, así que sus rutas excluidas no se aplican aquí. Corrige el archivo; no se ha modificado.',
 };

@@ -233,4 +233,5 @@ export const RU: Dict = {
 	retentionProfileBalanced: 'Сбалансированный (7 дней / 2 МБ) · Рекомендуется',
 	retentionProfileExtended: 'Расширенный (30 дней / 5 МБ)',
 	retentionProfileCustom: 'Свой',
+	noticeConfigUnreadable: 'Agent Pulse: файл .agent-pulse/config.json не читается, исключённые в нём пути здесь не действуют. Исправьте файл; он не изменён.',
 };

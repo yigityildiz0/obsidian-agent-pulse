@@ -16,7 +16,7 @@ import { globToRegExp, isExcluded, parseLine, type Op, type ProtocolEvent } from
 import { FileTail } from './sources/FileTail';
 import { SourceLoop } from './sources/SourceLoop';
 import { SessionStats } from './stats';
-import { DEFAULTS, mergeExclude, mergeSettings, type PulseSettings } from './settings';
+import { DEFAULTS, planConfig, mergeSettings, type PulseSettings } from './settings';
 import { measureLogStorage, pruneLogs, readHistoryEvents, type HistoryQuery, type HistoryResult, type LogStorageStats, type PruneResult } from './storage';
 import { throttle, type Throttled, type Timers } from './ui/limits';
 import { Monitor } from './ui/Monitor';
@@ -161,9 +161,7 @@ export default class AgentPulsePlugin extends Plugin {
 				void this.saveSettings();
 			}
 			this.registerVaultEvents();
-			void this.adoptVaultExclude()
-				.then(() => this.writeVaultConfig())
-				.finally(() => this.restartSources());
+			void this.writeVaultConfig().finally(() => this.restartSources());
 			this.overlays.refresh();
 			if (this.settings.monitor.open) this.monitor.show();
 			this.updateStatus();
@@ -569,35 +567,40 @@ export default class AgentPulsePlugin extends Plugin {
 		}
 	}
 
-	/**
-	 * Excluded paths may live only in the vault's config.json (written by hand, by the CLI or by another copy
-	 * of the plugin). They are taken over before anything is written back, so an empty setting never wipes them.
-	 */
-	private async adoptVaultExclude(): Promise<void> {
-		if (!this.vaultBase) return;
-		try {
-			const kept = mergeExclude(this.settings.exclude, JSON.parse(await fsp.readFile(join(this.vaultBase, DIR, 'config.json'), 'utf8')));
-			if (kept === this.settings.exclude) return;
-			this.settings.exclude = kept;
-			this.applyExclude();
-			await this.saveSettings();
-		} catch {
-			/* no config yet, or unreadable: keep what the settings say */
-		}
-	}
+	/** The exclude list config.json had when we last read or wrote it. */
+	private knownExclude: string[] | null = null;
+	private configWarned = false;
 
-	/** Mirror privacy and retention limits into <vault>/.agent-pulse/config.json so the Rust CLI honours them. */
+	/**
+	 * Mirror privacy and retention limits into <vault>/.agent-pulse/config.json so the Rust CLI honours them.
+	 * Paths excluded only in that file are taken over first (see planConfig).
+	 */
 	async writeVaultConfig(): Promise<void> {
 		if (!this.vaultBase || !this.isVaultSetUp()) return;
 		const file = join(this.vaultBase, DIR, 'config.json');
-		let cfg: Record<string, unknown> = {};
+		let text: string | null = null;
 		try {
-			const parsed: unknown = JSON.parse(await fsp.readFile(file, 'utf8'));
-			if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) cfg = parsed as Record<string, unknown>;
-		} catch {
-			/* no config yet */
+			text = await fsp.readFile(file, 'utf8');
+		} catch (err) {
+			if ((err as { code?: string }).code !== 'ENOENT') {
+				console.error('Agent Pulse: could not read config.json', err);
+				return;
+			}
 		}
-		const next = `${JSON.stringify({ ...cfg, exclude: this.settings.exclude, retentionHours: this.settings.retentionHours, maxBytes: this.settings.maxLogBytes }, null, 2)}\n`;
+		const { cfg, exclude } = planConfig(text, this.settings.exclude, this.knownExclude);
+		if (!cfg) {
+			if (!this.configWarned) new Notice(t('noticeConfigUnreadable'), 12_000);
+			this.configWarned = true;
+			return;
+		}
+		if (exclude !== this.settings.exclude) {
+			this.settings.exclude = exclude;
+			this.applyExclude();
+			await this.saveSettings();
+		}
+		const next = `${JSON.stringify({ ...cfg, exclude, retentionHours: this.settings.retentionHours, maxBytes: this.settings.maxLogBytes }, null, 2)}\n`;
+		this.knownExclude = [...exclude];
+		if (next === text) return;
 		try {
 			await fsp.writeFile(file, next, 'utf8');
 		} catch (err) {

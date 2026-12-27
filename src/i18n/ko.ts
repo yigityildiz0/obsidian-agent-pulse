@@ -233,4 +233,5 @@ export const KO: Dict = {
 	retentionProfileBalanced: '균형 (7일 / 2 MB) · 권장',
 	retentionProfileExtended: '넉넉하게 (30일 / 5 MB)',
 	retentionProfileCustom: '사용자 지정',
+	noticeConfigUnreadable: 'Agent Pulse: .agent-pulse/config.json을 읽을 수 없어 제외 경로가 적용되지 않습니다. 파일을 고쳐 주세요. 파일은 바꾸지 않았습니다.',
 };

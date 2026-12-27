@@ -233,4 +233,5 @@ export const TR: Dict = {
 	retentionProfileBalanced: 'Dengeli (7 gün / 2 MB) · Önerilen',
 	retentionProfileExtended: 'Geniş (30 gün / 5 MB)',
 	retentionProfileCustom: 'Özel',
+	noticeConfigUnreadable: 'Agent Pulse: .agent-pulse/config.json okunamıyor, içindeki dışlanan yollar burada uygulanmıyor. Dosyayı düzelt; dosyaya dokunulmadı.',
 };

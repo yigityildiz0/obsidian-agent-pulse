@@ -233,4 +233,5 @@ export const JA: Dict = {
 	retentionProfileBalanced: 'バランス（7日 / 2 MB）・推奨',
 	retentionProfileExtended: '拡張（30日 / 5 MB）',
 	retentionProfileCustom: 'カスタム',
+	noticeConfigUnreadable: 'Agent Pulse: .agent-pulse/config.json を読み取れないため、除外パスが適用されていません。ファイルを修正してください（変更はしていません）。',
 };
