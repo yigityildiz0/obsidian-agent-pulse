@@ -70,6 +70,10 @@ export const EN = {
 	styleConstellation: 'Constellation',
 	styleHeat: 'Heat',
 	styleMinimal: 'Minimal',
+	styleTarget: 'Target lock',
+	styleBeam: 'Energy beam',
+	styleSpark: 'Sparks',
+	styleOrbit: 'Orbit',
 
 	opRead: 'reading {note}',
 	opWrite: 'writing {note}',

@@ -71,6 +71,10 @@ export const RU: Dict = {
 	styleConstellation: 'Созвездие',
 	styleHeat: 'Жар',
 	styleMinimal: 'Минимализм',
+	styleTarget: 'Захват цели',
+	styleBeam: 'Луч энергии',
+	styleSpark: 'Искры',
+	styleOrbit: 'Орбита',
 
 	opRead: 'читает {note}',
 	opWrite: 'пишет {note}',

@@ -71,6 +71,10 @@ export const PL: Dict = {
 	styleConstellation: 'Gwiazdozbiór',
 	styleHeat: 'Ciepło',
 	styleMinimal: 'Minimalny',
+	styleTarget: 'Namierzanie celu',
+	styleBeam: 'Wiązka energii',
+	styleSpark: 'Iskry',
+	styleOrbit: 'Orbita',
 
 	opRead: 'czyta {note}',
 	opWrite: 'zapisuje {note}',

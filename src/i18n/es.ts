@@ -71,6 +71,10 @@ export const ES: Dict = {
 	styleConstellation: 'Constelación',
 	styleHeat: 'Calor',
 	styleMinimal: 'Mínimo',
+	styleTarget: 'Fijar objetivo',
+	styleBeam: 'Rayo de energía',
+	styleSpark: 'Chispas',
+	styleOrbit: 'Órbita',
 
 	opRead: 'leyendo {note}',
 	opWrite: 'escribiendo {note}',

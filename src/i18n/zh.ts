@@ -71,6 +71,10 @@ export const ZH: Dict = {
 	styleConstellation: '星座',
 	styleHeat: '热度',
 	styleMinimal: '极简',
+	styleTarget: '目标锁定',
+	styleBeam: '能量光束',
+	styleSpark: '火花',
+	styleOrbit: '轨道',
 
 	opRead: '正在读取 {note}',
 	opWrite: '正在写入 {note}',

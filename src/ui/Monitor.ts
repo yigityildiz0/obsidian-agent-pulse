@@ -38,6 +38,10 @@ export const STYLE_KEYS: Record<StyleName, StrKey> = {
 	constellation: 'styleConstellation',
 	heat: 'styleHeat',
 	minimal: 'styleMinimal',
+	target: 'styleTarget',
+	beam: 'styleBeam',
+	spark: 'styleSpark',
+	orbit: 'styleOrbit',
 };
 
 /** What the agent is doing, readable without the text. */

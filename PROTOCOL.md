@@ -63,7 +63,7 @@ interface AgentPulseApi {
   on(cb: (ev: PulseEvent) => void): () => void;           // returns unsubscribe
   recent(ms?: number): PulseEvent[];                       // newest last
   colorFor(agent: string, sub?: string): string;           // CSS hex, theme-adapted
-  style(): { name: 'comet'|'synapse'|'ripple'|'constellation'|'heat'|'minimal'; durationMs: number; intensity: number };
+  style(): { name: 'comet'|'synapse'|'ripple'|'constellation'|'heat'|'minimal'|'target'|'beam'|'spark'|'orbit'; durationMs: number; intensity: number };
   claimNative(viewType: string): () => void;               // a view that draws pulses itself; Agent Pulse skips its 2D overlay for that view type
 }
 ```

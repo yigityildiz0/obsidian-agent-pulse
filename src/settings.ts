@@ -98,6 +98,13 @@ export const DEFAULTS: PulseSettings = {
 	monitor: { open: false, collapsed: false, details: false, x: -1, y: -1, w: 380, h: 480 },
 };
 
+/** Excluded paths of a vault config added to those of the settings; returns `own` itself when nothing is new. */
+export function mergeExclude(own: string[], config: unknown): string[] {
+	const raw = config && typeof config === 'object' ? (config as { exclude?: unknown }).exclude : undefined;
+	const more = Array.isArray(raw) ? raw.filter((g): g is string => typeof g === 'string' && !!g.trim() && !own.includes(g)) : [];
+	return more.length ? [...own, ...more] : own;
+}
+
 const clampNum = (v: unknown, lo: number, hi: number, d: number) =>
 	typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d;
 

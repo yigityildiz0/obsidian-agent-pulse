@@ -71,6 +71,10 @@ export const KO: Dict = {
 	styleConstellation: '별자리',
 	styleHeat: '열',
 	styleMinimal: '미니멀',
+	styleTarget: '목표 고정',
+	styleBeam: '에너지 빔',
+	styleSpark: '불꽃',
+	styleOrbit: '궤도',
 
 	opRead: '{note} 읽는 중',
 	opWrite: '{note} 쓰는 중',

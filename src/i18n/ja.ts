@@ -71,6 +71,10 @@ export const JA: Dict = {
 	styleConstellation: '星座',
 	styleHeat: 'ヒート',
 	styleMinimal: 'ミニマル',
+	styleTarget: 'ターゲットロック',
+	styleBeam: 'エネルギービーム',
+	styleSpark: '火花',
+	styleOrbit: '軌道',
 
 	opRead: '{note} を読み取り中',
 	opWrite: '{note} に書き込み中',

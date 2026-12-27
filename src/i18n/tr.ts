@@ -71,6 +71,10 @@ export const TR: Dict = {
 	styleConstellation: 'Takımyıldız',
 	styleHeat: 'Isı',
 	styleMinimal: 'Sade',
+	styleTarget: 'Hedef kilidi',
+	styleBeam: 'Enerji hattı',
+	styleSpark: 'Kıvılcım',
+	styleOrbit: 'Yörünge',
 
 	opRead: '{note} okunuyor',
 	opWrite: '{note} yazılıyor',

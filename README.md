@@ -61,7 +61,7 @@ flowchart LR
 | | |
 |---|---|
 | <img src="docs/assets/monitor.png" alt="The floating pulse monitor with a session summary, an agent filter and five lanes, one of them an Explore subagent" width="100%"><br>**Floating monitor.** **Live** view (lanes, live counts, sparkline, mini map, session summary) plus a searchable **History** tab, storage readout, and multi-agent warnings. | <img src="docs/assets/core-graph.png" alt="Obsidian's core Graph view with pulse effects drawn over it" width="100%"><br>**Graph effects.** Pulses are drawn over the core Graph, the Local graph and Galaxy View. Mindscape draws them natively. |
-| <img src="docs/assets/styles.png" alt="The six effect styles side by side: Comet, Synapse, Ripple, Constellation, Heat, Minimal" width="100%"><br>**Six effect styles.** Comet, Synapse, Ripple, Constellation, Heat and Minimal. Pick one in the monitor or in settings. | <img src="docs/assets/caption.png" alt="The caption strip at the bottom of a graph view: Claude reading a note, Codex writing a note" width="100%"><br>**Caption strip.** "Claude · Explore: reading Systems map" at the bottom of every graph view, so you know who caused which pulse. |
+| <img src="docs/assets/styles.png" alt="The six effect styles side by side: Comet, Synapse, Ripple, Constellation, Heat, Minimal" width="100%"><br>**Effect styles.** Comet, Synapse, Ripple, Constellation, Heat and Minimal, plus Target lock, Energy beam, Sparks and Orbit (not in the picture). Pick one in the monitor or in settings. | <img src="docs/assets/caption.png" alt="The caption strip at the bottom of a graph view: Claude reading a note, Codex writing a note" width="100%"><br>**Caption strip.** "Claude · Explore: reading Systems map" at the bottom of every graph view, so you know who caused which pulse. |
 
 <p align="center">
   <img src="docs/assets/demo.gif" alt="Short demo: agent pulses moving across the graph" width="80%">
@@ -274,7 +274,7 @@ Facts for agents reading this repo:
 - Caption strip on the Graph, Local graph, Galaxy View and Mindscape views. It can be compact or full, and pinned or auto-hiding after 20 seconds of silence.
 
 **Graph effects**
-- Six styles: Comet, Synapse, Ripple, Constellation, Heat, Minimal.
+- Ten styles: Comet, Energy beam, Target lock, Orbit, Sparks, Synapse, Ripple, Constellation, Heat, Minimal.
 - Pulses travel along links when the agent moves between linked notes, and in an arc otherwise. The last few steps of each agent stay as a line that fades (**Recent path**, Comet and Synapse).
 - Own head and trail for Claude, OpenAI (Codex, ChatGPT), Google (Gemini, Antigravity), local models (Ollama, LM Studio, llama.cpp) and everyone else; own mark for read, write, search, create and delete.
 - Agents working on the same note take places around it instead of covering each other. With more agents than **Simultaneous lanes**, the rest show as small rings.
@@ -314,7 +314,7 @@ Options in **Settings → Agent Pulse** are grouped in workflow order:
 | **Language** | Auto (follows Obsidian) or one of 12 languages |
 | **Sources** | Enable live tracking, show your own vault edits, legacy Cortex log, recording-behavior note, **Log retention profile** (*Light* / *Balanced* / *Extended* / *Custom*), **Multiple-agent warning** |
 | **Storage & cleanup** | Live disk usage readout (`B`/`KB`/`MB`/`GB` vs cap), **Trim old logs**, two-click **Clear event log** |
-| **Look** | Six effect styles with live preview and shape legend, **Recent path**, duration, intensity, simultaneous lanes, quality tier, reduce motion |
+| **Look** | Ten effect styles with live preview and shape legend, **Recent path**, duration, intensity, simultaneous lanes, quality tier, reduce motion |
 | **Monitor and captions** | Row spacing (*Comfortable* / *Compact*), caption strip, status bar item |
 | **Agent colors** | Color-blind-safe palette (Okabe-Ito) and per-agent color overrides |
 | **Privacy** | **Blur note names**, excluded path globs |
@@ -542,7 +542,7 @@ flowchart LR
 | | |
 |---|---|
 | <img src="docs/assets/monitor.png" alt="Oturum özeti, ajan süzgeci ve biri Explore alt ajanı olan beş şeritle yüzen monitör" width="100%"><br>**Yüzen monitör.** **Canlı** görünüm (şeritler, canlı sayaçlar, etkinlik çizgisi, mini harita, oturum özeti), aranabilir **Geçmiş** sekmesi, depolama göstergesi ve çoklu uygulama uyarıları. | <img src="docs/assets/core-graph.png" alt="Obsidian'ın çekirdek Graf görünümü ve üstüne çizilen darbe efektleri" width="100%"><br>**Grafik efektleri.** Darbeler çekirdek Graf, Yerel graf ve Galaxy View üzerine çizilir. Mindscape bunları kendi içinde çizer. |
-| <img src="docs/assets/styles.png" alt="Yan yana altı efekt stili: Comet, Synapse, Ripple, Constellation, Heat, Minimal" width="100%"><br>**Altı efekt stili.** Comet, Synapse, Ripple, Constellation, Heat ve Minimal. Monitörden ya da ayarlardan seç. | <img src="docs/assets/caption.png" alt="Graf görünümünün altındaki alt yazı şeridi: Claude bir notu okuyor, Codex bir notu yazıyor" width="100%"><br>**Alt yazı şeridi.** Her graf görünümünün altında "Claude · Explore: Sistem haritası okunuyor" gibi bir satır; hangi darbeyi kimin yaptığı belli olur. |
+| <img src="docs/assets/styles.png" alt="Yan yana altı efekt stili: Comet, Synapse, Ripple, Constellation, Heat, Minimal" width="100%"><br>**Efekt stilleri.** Comet, Synapse, Ripple, Constellation, Heat ve Minimal; ayrıca Hedef kilidi, Enerji hattı, Kıvılcım ve Yörünge (görselde yok). Monitörden ya da ayarlardan seç. | <img src="docs/assets/caption.png" alt="Graf görünümünün altındaki alt yazı şeridi: Claude bir notu okuyor, Codex bir notu yazıyor" width="100%"><br>**Alt yazı şeridi.** Her graf görünümünün altında "Claude · Explore: Sistem haritası okunuyor" gibi bir satır; hangi darbeyi kimin yaptığı belli olur. |
 
 <p align="center">
   <img src="docs/assets/demo.gif" alt="Kısa demo: grafikte dolaşan ajan darbeleri" width="80%">
@@ -761,7 +761,7 @@ Bu depoyu okuyan ajanlar için kısa bilgiler:
 - Graf, Yerel graf, Galaxy View ve Mindscape görünümlerinde alt yazı şeridi. Kompakt ya da tam olabilir; sabitlenebilir ya da 20 saniye sessizlikten sonra kendiliğinden gizlenir.
 
 **Grafik efektleri**
-- Altı stil: Comet, Synapse, Ripple, Constellation, Heat, Minimal.
+- On stil: Comet, Enerji hattı, Hedef kilidi, Yörünge, Kıvılcım, Synapse, Ripple, Constellation, Heat, Minimal.
 - Ajan bağlantılı notlar arasında geçince darbe bağlantı boyunca, bağlantısızsa bir yay çizerek ilerler. Her ajanın son birkaç adımı yavaşça solan bir çizgi olarak kalır (**Son yol**; Comet ve Synapse).
 - Claude, OpenAI (Codex, ChatGPT), Google (Gemini, Antigravity), yerel modeller (Ollama, LM Studio, llama.cpp) ve diğerleri için ayrı baş ve iz; okuma, yazma, arama, oluşturma ve silme için ayrı işaret.
 - Aynı not üzerinde çalışan ajanlar üst üste binmez, notun çevresine dizilir. Ajan sayısı **Eş zamanlı kulvar** ayarını aşarsa fazlası küçük halkalarla gösterilir.

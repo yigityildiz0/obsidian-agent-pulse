@@ -2,8 +2,8 @@ import { familyOf, type Family } from '../families';
 
 /** Shared effect model in note-path space. Every surface (overlay, mini map, preview) projects it. */
 
-export type StyleName = 'comet' | 'synapse' | 'ripple' | 'constellation' | 'heat' | 'minimal';
-export const STYLES: readonly StyleName[] = ['comet', 'synapse', 'ripple', 'constellation', 'heat', 'minimal'];
+export type StyleName = 'comet' | 'synapse' | 'ripple' | 'constellation' | 'heat' | 'minimal' | 'target' | 'beam' | 'spark' | 'orbit';
+export const STYLES: readonly StyleName[] = ['comet', 'beam', 'target', 'orbit', 'spark', 'synapse', 'ripple', 'constellation', 'heat', 'minimal'];
 
 export interface StyleOpts {
 	name: StyleName;

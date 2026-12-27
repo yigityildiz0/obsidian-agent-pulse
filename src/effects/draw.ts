@@ -1,5 +1,5 @@
 /**
- * Canvas 2D renderers for the six effect styles, the provider trails and the operation marks. Coordinates are CSS pixels (caller sets the DPR transform).
+ * Canvas 2D renderers for the effect styles, the provider trails and the operation marks. Coordinates are CSS pixels (caller sets the DPR transform).
  * Hot path rules: no allocations per frame (scratch points, constant dash arrays, cached glow sprites),
  * no shadowBlur or ctx.filter; alpha goes through globalAlpha so colour strings are reused as-is.
  */
@@ -421,6 +421,44 @@ function paths(ctx: CanvasRenderingContext2D, scene: Scene, project: Projector, 
 	}
 }
 
+/** Four corner brackets of a square with half side r, turned by `turn`. */
+function brackets(ctx: CanvasRenderingContext2D, p: Pt, color: string, r: number, turn: number, a: number, w: number): void {
+	if (a <= 0.01) return;
+	const c = Math.cos(turn);
+	const s = Math.sin(turn);
+	const arm = r * 0.42;
+	ctx.globalAlpha = a > 1 ? 1 : a;
+	ctx.strokeStyle = color;
+	ctx.lineWidth = w;
+	ctx.beginPath();
+	for (let q = 0; q < 4; q++) {
+		const x = q === 0 || q === 3 ? r : -r;
+		const y = q < 2 ? r : -r;
+		const ax = x - Math.sign(x) * arm;
+		const by = y - Math.sign(y) * arm;
+		ctx.moveTo(p.x + ax * c - y * s, p.y + ax * s + y * c);
+		ctx.lineTo(p.x + x * c - y * s, p.y + x * s + y * c);
+		ctx.lineTo(p.x + x * c - by * s, p.y + x * s + by * c);
+	}
+	ctx.stroke();
+}
+
+/** The part of the way between s0 and s1 as one even line. */
+function part(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, c: Pt | null, s0: number, s1: number, color: string, alpha: number, width: number): void {
+	if (alpha <= 0.01 || s1 <= s0) return;
+	const n = c ? 14 : 1;
+	ctx.globalAlpha = alpha > 1 ? 1 : alpha;
+	ctx.strokeStyle = color;
+	ctx.lineWidth = width;
+	ctx.beginPath();
+	for (let i = 0; i <= n; i++) {
+		at(a, b, c, s0 + ((s1 - s0) * i) / n, Q0);
+		if (i) ctx.lineTo(Q0.x, Q0.y);
+		else ctx.moveTo(Q0.x, Q0.y);
+	}
+	ctx.stroke();
+}
+
 export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, project: Projector, now: number, o: DrawOpts): void {
 	const { name, intensity, reducedMotion } = scene.opts;
 	const caps = o.caps ?? HIGH;
@@ -551,6 +589,76 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, project: 
 			case 'heat': {
 				glow(ctx, B, fx.color, 12 * sz, 0.55 * env);
 				mark(ctx, B, fx.op, fx.color, t, 0.85 * u, f);
+				break;
+			}
+			case 'target': {
+				// brackets close in, snap, hold and let go
+				const snap = easeOut(clamp01(t / 0.34));
+				const go = clamp01((t - 0.7) / 0.3);
+				const a = clamp01(t / 0.08) * (1 - go) * f;
+				if (hasA) line(ctx, A, B, c, fx.color, 0.22 * a * k, 1 * u, true);
+				brackets(ctx, B, fx.color, (30 - 18 * snap + 4 * go) * u * k, (1 - snap) * 0.8, a, 1.6 * u);
+				if (t > 0.3) glow(ctx, B, fx.color, 14 * sz, 0.6 * a * (1 - clamp01((t - 0.3) / 0.5)));
+				if (t > 0.26) mark(ctx, B, fx.op, fx.color, clamp01((t - 0.26) / 0.74), 0.7 * u, f);
+				break;
+			}
+			case 'beam': {
+				// the way charges up from the last note, holds as a bright line, then drains into the new one
+				const land = hasA ? clamp01((t - 0.3) / 0.7) : t;
+				if (hasA) {
+					const head = easeOut(clamp01(t / 0.32));
+					const tail = Math.pow(clamp01((t - 0.55) / 0.45), 1.6);
+					const flicker = 0.9 + 0.1 * Math.sin(now / 30);
+					part(ctx, A, B, c, tail, head, fx.color, 0.16 * k * f * flicker, 8 * u);
+					part(ctx, A, B, c, tail, head, fx.color, 0.4 * k * f * flicker, 3.4 * u);
+					part(ctx, A, B, c, tail, head, '#ffffff', 0.7 * k * f * flicker, 1.1 * u);
+					glow(ctx, at(A, B, c, head, H), fx.color, 13 * sz, 0.9 * (1 - tail) * f);
+				}
+				if (land > 0) {
+					glow(ctx, B, fx.color, 17 * sz, 0.7 * Math.sin(Math.PI * land) * f);
+					mark(ctx, B, fx.op, fx.color, land, u, f);
+				}
+				break;
+			}
+			case 'spark': {
+				// reading throws sparks out, writing pulls them in
+				const q = fx.strong ? 1 - easeOut(clamp01(t / 0.7)) : easeOut(t);
+				const a = clamp01(t / 0.06) * (1 - t) * f;
+				for (let i = 0; i < 14; i++) {
+					const turn = i * 2.399963 + fx.seed;
+					const reach = (5 + 25 * q * (0.55 + 0.45 * Math.abs(Math.sin(i * 7.3 + fx.seed)))) * u * k;
+					const dx = Math.cos(turn);
+					const dy = Math.sin(turn);
+					const len = (2 + 5 * (1 - t)) * u;
+					ctx.globalAlpha = Math.min(1, a);
+					ctx.strokeStyle = fx.color;
+					ctx.lineWidth = 1.6 * u;
+					ctx.beginPath();
+					ctx.moveTo(B.x + dx * reach, B.y + dy * reach);
+					ctx.lineTo(B.x + dx * (reach + len), B.y + dy * (reach + len));
+					ctx.stroke();
+				}
+				glow(ctx, B, fx.color, 13 * sz, (fx.strong ? clamp01((t - 0.45) / 0.2) * (1 - t) * 1.6 : Math.pow(1 - t, 3)) * f);
+				if (fx.strong) dot(ctx, B, fx.color, 3 * u, clamp01((t - 0.5) / 0.15) * (1 - t) * 2 * f);
+				break;
+			}
+			case 'orbit': {
+				// small moons on two tilted tracks
+				const a = clamp01(t / 0.08) * (1 - t * t * t) * f;
+				const reach = (fx.strong ? 19 - 9 * easeOut(t) : 11 + 6 * easeOut(t)) * u * k;
+				glow(ctx, B, fx.color, 11 * sz, 0.45 * a);
+				for (let m = 0; m < 3; m++) {
+					const tilt = (m * Math.PI) / 3 + 0.4;
+					for (let i = 0; i < 7; i++) {
+						const w = ((now - fx.t0) / 1000) * (4.2 + 0.6 * m) - i * 0.16 + m * 2.1;
+						const x = Math.cos(w) * reach;
+						const y = Math.sin(w) * reach * 0.38;
+						H.x = B.x + x * Math.cos(tilt) - y * Math.sin(tilt);
+						H.y = B.y + x * Math.sin(tilt) + y * Math.cos(tilt);
+						dot(ctx, H, fx.color, (2.1 - 0.24 * i) * u, a * (1 - i / 7));
+					}
+				}
+				dot(ctx, B, fx.color, (fx.strong ? 3 : 2) * u, a);
 				break;
 			}
 			case 'minimal': {

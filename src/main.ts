@@ -16,7 +16,7 @@ import { globToRegExp, isExcluded, parseLine, type Op, type ProtocolEvent } from
 import { FileTail } from './sources/FileTail';
 import { SourceLoop } from './sources/SourceLoop';
 import { SessionStats } from './stats';
-import { DEFAULTS, mergeSettings, type PulseSettings } from './settings';
+import { DEFAULTS, mergeExclude, mergeSettings, type PulseSettings } from './settings';
 import { measureLogStorage, pruneLogs, readHistoryEvents, type HistoryQuery, type HistoryResult, type LogStorageStats, type PruneResult } from './storage';
 import { throttle, type Throttled, type Timers } from './ui/limits';
 import { Monitor } from './ui/Monitor';
@@ -161,8 +161,9 @@ export default class AgentPulsePlugin extends Plugin {
 				void this.saveSettings();
 			}
 			this.registerVaultEvents();
-			void this.writeVaultConfig();
-			this.restartSources();
+			void this.adoptVaultExclude()
+				.then(() => this.writeVaultConfig())
+				.finally(() => this.restartSources());
 			this.overlays.refresh();
 			if (this.settings.monitor.open) this.monitor.show();
 			this.updateStatus();
@@ -565,6 +566,23 @@ export default class AgentPulsePlugin extends Plugin {
 			console.error('Agent Pulse: setup failed', err);
 			new Notice(t('noticeSetupFailed', { error: err instanceof Error ? err.message : String(err) }));
 			return false;
+		}
+	}
+
+	/**
+	 * Excluded paths may live only in the vault's config.json (written by hand, by the CLI or by another copy
+	 * of the plugin). They are taken over before anything is written back, so an empty setting never wipes them.
+	 */
+	private async adoptVaultExclude(): Promise<void> {
+		if (!this.vaultBase) return;
+		try {
+			const kept = mergeExclude(this.settings.exclude, JSON.parse(await fsp.readFile(join(this.vaultBase, DIR, 'config.json'), 'utf8')));
+			if (kept === this.settings.exclude) return;
+			this.settings.exclude = kept;
+			this.applyExclude();
+			await this.saveSettings();
+		} catch {
+			/* no config yet, or unreadable: keep what the settings say */
 		}
 	}
 

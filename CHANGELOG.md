@@ -2,6 +2,16 @@
 
 All notable changes to this project are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin follows [Semantic Versioning](https://semver.org/). The command line tool is versioned separately and released with `cli-v*` tags.
 
+## [1.3.0] - 2026-12-27
+
+### Added
+
+- **Four new effect styles**: **Target lock** (brackets close in on the note), **Energy beam** (the way from the last note charges up, holds and drains), **Sparks** (thrown out on reads, pulled in on writes) and **Orbit** (small moons on tilted tracks).
+
+### Fixed
+
+- **Privacy**: an empty *Excluded paths* setting no longer wipes the `exclude` list in `.agent-pulse/config.json`. The list in the file is taken over on start; clearing the field in settings still clears it.
+
 ## [1.2.1] - 2026-12-23
 
 ### Added

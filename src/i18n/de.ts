@@ -71,6 +71,10 @@ export const DE: Dict = {
 	styleConstellation: 'Sternbild',
 	styleHeat: 'Hitze',
 	styleMinimal: 'Minimal',
+	styleTarget: 'Zielerfassung',
+	styleBeam: 'Energiestrahl',
+	styleSpark: 'Funken',
+	styleOrbit: 'Umlaufbahn',
 
 	opRead: 'liest {note}',
 	opWrite: 'schreibt {note}',
