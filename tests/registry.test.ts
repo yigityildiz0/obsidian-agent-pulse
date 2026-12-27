@@ -23,7 +23,8 @@ describe('effects made for a look', () => {
 		}
 	});
 	it('settings keep an old choice, take the new ones and drop nonsense', () => {
-		expect(mergeSettings({ style: 'target' })).toMatchObject({ style: 'target', matchLook: true });
+		expect(mergeSettings({ style: 'target' })).toMatchObject({ style: 'target', matchLook: false }); // chosen by hand before 1.4
+		expect(mergeSettings({}).matchLook).toBe(true);
 		expect(mergeSettings({ style: 'weave', matchLook: false })).toMatchObject({ style: 'weave', matchLook: false });
 		expect(mergeSettings({ style: 'nope' }).style).toBe('comet');
 	});

@@ -126,7 +126,7 @@ export default class AgentPulsePlugin extends Plugin {
 			on: (cb) => this.bus.on(cb),
 			recent: (ms) => this.bus.recent(ms),
 			colorFor: (agent, sub) => this.colorFor(agent, sub),
-			style: (look) => ({ name: effectFor(this.settings.style, this.settings.matchLook, look), durationMs: this.settings.durationMs, intensity: this.settings.intensity }),
+			style: (look) => ({ name: look === undefined ? baseOf(this.settings.style) : effectFor(this.settings.style, this.settings.matchLook, look), durationMs: this.settings.durationMs, intensity: this.settings.intensity }),
 			claimNative: (viewType, info) => this.claimNative(viewType, info),
 		};
 

@@ -273,6 +273,8 @@ Facts for agents reading this repo:
 - **Multiple-agent warning:** optional dismissible banner when `2–5+` distinct agents are active within the last 5 minutes (default `3+`, or `Off`), so forgotten background agents do not quietly waste resources.
 - Caption strip on the Graph, Local graph, Galaxy View and Mindscape views. It can be compact or full, and pinned or auto-hiding after 20 seconds of silence.
 
+<p align="center"><img src="docs/assets/effects.png" alt="The effects tab of the settings: thirteen cards with small moving pictures, each named after the Mindscape look it is made for" width="62%"></p>
+
 **Graph effects**
 - Ten general styles: Comet, Energy beam, Target lock, Orbit, Sparks, Synapse, Ripple, Constellation, Heat, Minimal.
 - Thirteen styles made for one Mindscape look, such as *Relay (for Nerve)*. **Match the open look** picks them by itself.
@@ -760,6 +762,8 @@ Bu depoyu okuyan ajanlar için kısa bilgiler:
 - **Kayıt durumu notu:** yapay zekâ ajan kancalarının Obsidian kapalıyken de kasa günlüğüne yazdığını, kendi elle yaptığın dosya değişikliklerinin ise yalnız Obsidian açıkken kaydedildiğini açıkça gösterir (duraklatıldığında bunu belirtir).
 - **Çoklu uygulama uyarısı:** son 5 dakikada `2–5+` farklı ajan aynı anda çalışıyorsa (varsayılan `3+` ya da `Kapalı`) kapatılabilir bir uyarı gösterir.
 - Graf, Yerel graf, Galaxy View ve Mindscape görünümlerinde alt yazı şeridi. Kompakt ya da tam olabilir; sabitlenebilir ya da 20 saniye sessizlikten sonra kendiliğinden gizlenir.
+
+<p align="center"><img src="docs/assets/effects.png" alt="Ayarların efekt sekmesi: her biri ait olduğu Mindscape görünümünün adını taşıyan on üç hareketli kart" width="62%"></p>
 
 **Grafik efektleri**
 - On genel stil: Comet, Enerji hattı, Hedef kilidi, Yörünge, Kıvılcım, Synapse, Ripple, Constellation, Heat, Minimal.

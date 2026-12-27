@@ -142,7 +142,7 @@ export function mergeSettings(raw: unknown): PulseSettings {
 		maxLogBytes: Math.round(clampNum(o.maxLogBytes, 64 * 1024, 100 * 1024 * 1024, DEFAULTS.maxLogBytes)),
 		multiAgentWarnAt: Math.round(clampNum(o.multiAgentWarnAt, 0, 12, DEFAULTS.multiAgentWarnAt)),
 		style: EFFECTS.includes(o.style as EffectId) ? (o.style as EffectId) : DEFAULTS.style,
-		matchLook: bool(o.matchLook, DEFAULTS.matchLook),
+		matchLook: bool(o.matchLook, o.style === undefined || o.style === DEFAULTS.style),
 		durationMs: clampNum(o.durationMs, 400, 6000, DEFAULTS.durationMs),
 		intensity: clampNum(o.intensity, 0.2, 1.5, DEFAULTS.intensity),
 		maxLanes: Math.round(clampNum(o.maxLanes, 1, 12, DEFAULTS.maxLanes)),

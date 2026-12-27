@@ -186,7 +186,6 @@ function setButton(b: HTMLButtonElement, icon: string, label: string): void {
 		setIcon(b, icon);
 	}
 	b.setAttr('aria-label', label);
-	b.setAttr('aria-label', label);
 }
 
 function clock(ms: number): string {
@@ -1104,7 +1103,6 @@ export class Monitor extends Component implements Surface {
 			[row.writesEl, 'writesTip', lane.writes],
 		] as const) {
 			el.setAttr('aria-label', t(tip, { n }));
-			el.setAttr('aria-label', t(tip, { n }));
 		}
 		const full = setOpText(row, lane.op, lane.path);
 		row.line.setAttr('aria-label', blur ? row.before.data.trim() : full);
@@ -1154,7 +1152,6 @@ export class Monitor extends Component implements Surface {
 			slot.el.setAttr('aria-label', blur ? ev.label : `${ev.label} ${sentence}`);
 			slot.el.toggleClass('is-static', !ev.path);
 			slot.el.tabIndex = ev.path ? 0 : -1;
-			slot.el.setAttr('aria-label', ev.path && !blur ? t('openNote', { note: slot.note.textContent ?? '' }) : ev.label);
 		});
 		for (let i = evs.length; i < this.slots.length; i++) {
 			const slot = this.slots[i];
