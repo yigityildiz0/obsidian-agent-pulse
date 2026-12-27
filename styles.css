@@ -1580,3 +1580,22 @@
 	background: var(--background-secondary);
 	border-left: 3px solid var(--interactive-accent);
 }
+
+/* Settings: tabs and effect cards */
+.ap-settings, .ap-monitor { --no-tooltip: true; }
+.ap-tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; padding: 4px; margin-bottom: 21px; border-radius: 12px; background: var(--background-secondary); position: sticky; top: 0; z-index: 2; }
+.ap-settings .ap-tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; height: auto; padding: 8px 4px; border-radius: 9px; background: none; box-shadow: none; color: var(--text-muted); font-size: var(--font-ui-smaller); white-space: normal; text-align: center; line-height: 1.2; }
+.ap-settings .ap-tab.is-on { background: var(--background-primary); color: var(--text-normal); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18); }
+.ap-tab-icon { display: inline-flex; }
+.ap-tab-icon svg { width: 18px; height: 18px; }
+.ap-look-chip { margin-inline-start: 8px; padding: 1px 8px; border-radius: 99px; font-size: var(--font-ui-smaller); color: var(--text-accent); background: var(--background-secondary); }
+.ap-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: 13px 0; }
+.ap-settings .ap-filter button { height: 28px; padding: 0 13px; border-radius: 99px; box-shadow: none; background: var(--background-secondary); color: var(--text-muted); }
+.ap-settings .ap-filter button.is-on { background: var(--interactive-accent); color: var(--text-on-accent); }
+.ap-effects { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; margin-bottom: 21px; }
+.ap-settings .ap-effect { display: flex; flex-direction: column; align-items: center; gap: 2px; height: auto; padding: 8px 8px 10px; border: 1px solid var(--background-modifier-border); border-radius: 12px; background: var(--background-secondary); box-shadow: none; white-space: normal; }
+.ap-settings .ap-effect:hover { border-color: var(--background-modifier-border-hover); }
+.ap-settings .ap-effect.is-on { border-color: var(--interactive-accent); box-shadow: inset 0 0 0 1px var(--interactive-accent); }
+.ap-effect canvas { width: 100%; height: 62px; }
+.ap-effect-name { font-weight: var(--font-semibold); color: var(--text-normal); }
+.ap-effect-for { font-size: var(--font-ui-smaller); color: var(--text-muted); min-height: 1.2em; }

@@ -8,7 +8,8 @@ import { colorFor as computeColor, parseCssColor, toHex } from './colors';
 import { Demo } from './demo';
 import { Animator } from './effects/Animator';
 import type { QualityPref } from './effects/quality';
-import { Scene, type StyleName, type StyleOpts } from './effects/Scene';
+import { Scene, type StyleOpts } from './effects/Scene';
+import { baseOf, effectFor, type EffectId } from './effects/registry';
 import { LANGS, resolveLang, setLang, t } from './i18n';
 import { LaneTracker, type LaneState } from './lanes';
 import { OverlayManager } from './overlays/OverlayManager';
@@ -37,8 +38,10 @@ export interface AgentPulseApi {
 	on(cb: (ev: PulseEvent) => void): () => void;
 	recent(ms?: number): PulseEvent[];
 	colorFor(agent: string, sub?: string): string;
-	style(): { name: StyleName; durationMs: number; intensity: number };
-	claimNative(viewType: string): () => void;
+	/** `look` = the look the caller draws in; with matching on, the answer is the effect made for it. */
+	style(look?: string): { name: EffectId; durationMs: number; intensity: number };
+	/** `info.look` tells which look the view shows (for the recommendations in the settings). */
+	claimNative(viewType: string, info?: { look?: () => string }): () => void;
 }
 
 export default class AgentPulsePlugin extends Plugin {
@@ -123,8 +126,8 @@ export default class AgentPulsePlugin extends Plugin {
 			on: (cb) => this.bus.on(cb),
 			recent: (ms) => this.bus.recent(ms),
 			colorFor: (agent, sub) => this.colorFor(agent, sub),
-			style: () => ({ name: this.settings.style, durationMs: this.settings.durationMs, intensity: this.settings.intensity }),
-			claimNative: (viewType) => this.claimNative(viewType),
+			style: (look) => ({ name: effectFor(this.settings.style, this.settings.matchLook, look), durationMs: this.settings.durationMs, intensity: this.settings.intensity }),
+			claimNative: (viewType, info) => this.claimNative(viewType, info),
 		};
 
 		this.overlays = new OverlayManager(this);
@@ -315,7 +318,7 @@ export default class AgentPulsePlugin extends Plugin {
 
 	styleOpts(): StyleOpts {
 		const s = this.settings;
-		return { name: s.style, durationMs: s.durationMs, intensity: s.intensity, maxLanes: s.maxLanes, reducedMotion: this.motionReduced, trail: s.trail };
+		return { name: baseOf(s.style), durationMs: s.durationMs, intensity: s.intensity, maxLanes: s.maxLanes, reducedMotion: this.motionReduced, trail: s.trail };
 	}
 
 	/** System preference or the plugin setting. */
@@ -345,12 +348,35 @@ export default class AgentPulsePlugin extends Plugin {
 		this.scheduleUi();
 	}
 
-	setStyle(name: StyleName): void {
+	/** Chosen by hand: from now on this effect is used in every look. */
+	setStyle(name: EffectId): void {
 		this.settings.style = name;
+		this.settings.matchLook = false;
 		this.applyStyle();
 		void this.saveSettings();
 		this.scheduleUi();
 	}
+
+	setMatchLook(on: boolean): void {
+		this.settings.matchLook = on;
+		void this.saveSettings();
+		this.scheduleUi();
+	}
+
+	/** Look of an open Mindscape view, null without one. */
+	get openLook(): string | null {
+		for (const look of this.looks) {
+			try {
+				const id = look();
+				if (typeof id === 'string' && id) return id;
+			} catch {
+				// a view on its way out
+			}
+		}
+		return null;
+	}
+
+	private readonly looks = new Set<() => string>();
 
 	setBlur(on: boolean): void {
 		this.settings.blurNames = on;
@@ -375,13 +401,16 @@ export default class AgentPulsePlugin extends Plugin {
 		return (this.claims.get(viewType) ?? 0) > 0;
 	}
 
-	private claimNative(viewType: string): () => void {
+	private claimNative(viewType: string, info?: { look?: () => string }): () => void {
+		const look = typeof info?.look === 'function' ? info.look : null;
+		if (look) this.looks.add(look);
 		this.claims.set(viewType, (this.claims.get(viewType) ?? 0) + 1);
 		this.overlays.refresh();
 		let released = false;
 		return () => {
 			if (released) return;
 			released = true;
+			if (look) this.looks.delete(look);
 			this.claims.set(viewType, Math.max(0, (this.claims.get(viewType) ?? 1) - 1));
 			this.overlays.refresh();
 		};

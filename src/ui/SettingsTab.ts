@@ -1,21 +1,34 @@
-import { App, Modal, PluginSettingTab, Setting } from 'obsidian';
+import { App, Modal, PluginSettingTab, Setting, setIcon } from 'obsidian';
 import { KNOWN_AGENTS, displayName } from '../agents';
 import { baseColor } from '../colors';
 import { FAMILIES, familyOf } from '../families';
 import { prepareCanvas, type Surface } from '../effects/Animator';
 import { drawScene, familyShape, type Pt } from '../effects/draw';
-import { Scene, STYLES, type StyleName } from '../effects/Scene';
+import { Scene, STYLES } from '../effects/Scene';
+import { EFFECTS, effectFor, lookOf, recommended, SIGNATURES, type EffectId, type LookId } from '../effects/registry';
 import { QUALITY_PREFS, type QualityPref } from '../effects/quality';
 import { LANGS, t, type LangPref, type StrKey } from '../i18n';
 import { DEFAULTS, DENSITIES, MAX_LOG_BYTES_OPTIONS, MULTI_WARN_OPTIONS, RETENTION_OPTIONS, RETENTION_PROFILES, detectRetentionProfile, type Density, type RetentionProfile } from '../settings';
 import { formatBytes } from '../storage';
 import type AgentPulsePlugin from '../main';
-import { STYLE_KEYS } from './Monitor';
+import { drawEffect } from './effectArt';
+import { LOOK_KEYS, STYLE_KEYS } from './Monitor';
 import { renderSnippets } from './snippets';
 
 export const CLI_URL = 'https://github.com/yigityildiz0/obsidian-agent-pulse#install-the-cli';
 const MINDSCAPE_URL = 'https://github.com/yigityildiz0/obsidian-mindscape';
 const ORKESTRA_URL = 'https://github.com/yigityildiz0/orkestra';
+
+type TabId = 'effects' | 'panel' | 'history' | 'privacy' | 'connect';
+const TABS: readonly [TabId, string, StrKey][] = [
+	['effects', 'activity', 'tabEffects'],
+	['panel', 'layout-dashboard', 'secPanel'],
+	['history', 'history', 'secSources'],
+	['privacy', 'eye-off', 'secPrivacy'],
+	['connect', 'plug', 'secConnect'],
+];
+type Filter = 'best' | 'general' | 'look' | 'all';
+const FILTERS: readonly [Filter, StrKey][] = [['best', 'fBest'], ['general', 'fGeneral'], ['look', 'fLook'], ['all', 'fAll']];
 
 /** Fixed little graph for the live style preview. */
 const PREVIEW_NODES: Record<string, [number, number]> = {
@@ -148,7 +161,7 @@ export class PulseSettingTab extends PluginSettingTab {
 	}
 
 	/** Adds a "reset to default" button, active only while the value differs. */
-	private resettable<K extends 'durationMs' | 'intensity' | 'maxLanes' | 'style' | 'quality' | 'density' | ToggleKey>(row: Setting, key: K, apply: () => void): (changed?: boolean) => void {
+	private resettable<K extends 'durationMs' | 'intensity' | 'maxLanes' | 'quality' | 'density' | ToggleKey>(row: Setting, key: K, apply: () => void): (changed?: boolean) => void {
 		const s = this.plugin.settings;
 		let button: { setDisabled(d: boolean): unknown } | null = null;
 		const sync = () => void button?.setDisabled(s[key] === DEFAULTS[key]);
@@ -204,18 +217,197 @@ export class PulseSettingTab extends PluginSettingTab {
 					await p.saveSettings();
 				}),
 		);
+		// newer Obsidian versions write the value next to the slider themselves
+		if (/\d/.test((row.controlEl.textContent ?? '').replace(value.textContent ?? '', ''))) value.remove();
 		sync = this.resettable(row, key, () => p.applyStyle());
 	}
 
-	/** Builds the tab; also used to re-render after changes that alter other rows. */
+	private tab: TabId = 'effects';
+	private filter: Filter | null = null;
+
+	/** Builds the open tab; also used to re-render after changes that alter other rows. */
 	private render(): void {
 		const { containerEl } = this;
-		const p = this.plugin;
-		const s = p.settings;
+		this.stopArt();
 		this.preview?.destroy();
 		this.preview = null;
+		const top = containerEl.scrollTop;
 		containerEl.empty();
 		containerEl.addClass('ap-settings');
+		const bar = containerEl.createDiv({ cls: 'ap-tabs', attr: { role: 'tablist' } });
+		for (const [id, icon, key] of TABS) {
+			const b = bar.createEl('button', { cls: 'ap-tab', attr: { role: 'tab', 'aria-selected': String(id === this.tab) } });
+			setIcon(b.createSpan({ cls: 'ap-tab-icon' }), icon);
+			b.createSpan({ text: t(key) });
+			b.toggleClass('is-on', id === this.tab);
+			b.addEventListener('click', () => {
+				this.tab = id;
+				this.render();
+				containerEl.scrollTop = 0;
+			});
+		}
+		const host = containerEl.createDiv({ cls: 'ap-tab-body', attr: { role: 'tabpanel' } });
+		if (this.tab === 'effects') this.renderEffects(host);
+		else if (this.tab === 'panel') this.renderPanel(host);
+		else if (this.tab === 'history') this.renderHistory(host);
+		else if (this.tab === 'privacy') this.renderPrivacy(host);
+		else this.renderConnect(host);
+		containerEl.scrollTop = top;
+	}
+
+	/** Pick an effect by watching it; everything else about the signals sits right below. */
+	private renderEffects(host: HTMLElement): void {
+		const containerEl = host;
+		const p = this.plugin;
+		const s = p.settings;
+		const look = p.openLook;
+		const match = new Setting(containerEl).setName(t('matchLook')).setDesc(t('matchLookDesc'));
+		if (look && look in LOOK_KEYS) match.nameEl.createSpan({ cls: 'ap-look-chip', text: t('nowOpen', { look: t(LOOK_KEYS[look as LookId]) }) });
+		match.addToggle((tg) =>
+			tg.setValue(s.matchLook).onChange((v) => {
+				p.setMatchLook(v);
+				this.render();
+			}),
+		);
+
+		const filter: Filter = this.filter ?? (look ? 'best' : 'general');
+		const seg = containerEl.createDiv({ cls: 'ap-filter', attr: { role: 'group' } });
+		for (const [id, key] of FILTERS) {
+			const b = seg.createEl('button', { text: t(key), attr: { 'aria-pressed': String(id === filter) } });
+			b.toggleClass('is-on', id === filter);
+			b.addEventListener('click', () => {
+				this.filter = id;
+				this.render();
+			});
+		}
+		const shown: readonly EffectId[] = filter === 'best' ? recommended(look) : filter === 'general' ? STYLES : filter === 'look' ? SIGNATURES : EFFECTS;
+		const inUse = effectFor(s.style, s.matchLook, look ?? undefined);
+		const grid = containerEl.createDiv({ cls: 'ap-effects' });
+		for (const id of shown) {
+			const card = grid.createEl('button', { cls: 'ap-effect', attr: { 'aria-pressed': String(id === inUse) } });
+			card.toggleClass('is-on', id === inUse);
+			const canvas = card.createEl('canvas', { attr: { 'aria-hidden': 'true' } });
+			card.createSpan({ cls: 'ap-effect-name', text: t(STYLE_KEYS[id]) });
+			const own = lookOf(id);
+			card.createSpan({ cls: 'ap-effect-for', text: own ? t('forLook', { look: t(LOOK_KEYS[own]) }) : t('forAll') });
+			this.art.push({ id, canvas });
+			card.addEventListener('click', () => {
+				p.setStyle(id);
+				this.render();
+			});
+		}
+		this.startArt();
+
+		this.slider(containerEl, 'durationMs', 'duration', 'durationDesc', [400, 6000, 100], ' ms');
+		this.slider(containerEl, 'intensity', 'intensity', 'intensityDesc', [0.2, 1.5, 0.1], '×');
+		this.slider(containerEl, 'maxLanes', 'maxLanes', 'maxLanesDesc', [1, 12, 1]);
+		this.toggle(containerEl, 'trail', 'trail', 'trailDesc', () => p.applyStyle());
+		const qualityKeys = { auto: 'qualityAuto', low: 'qualityLow', high: 'qualityHigh' } as const;
+		const qualityRow = new Setting(containerEl)
+			.setName(t('quality'))
+			.setDesc(t('qualityDesc'))
+			.addDropdown((d) => {
+				for (const q of QUALITY_PREFS) d.addOption(q, t(qualityKeys[q]));
+				d.setValue(s.quality).onChange((v) => {
+					p.setQuality(v as QualityPref);
+					syncQuality();
+				});
+			});
+		const syncQuality = this.resettable(qualityRow, 'quality', () => p.setQuality(s.quality));
+		this.toggle(containerEl, 'reduceMotion', 'reduceMotion', 'reduceMotionDesc', () => p.setReduceMotion(s.reduceMotion));
+
+		new Setting(containerEl).setName(t('preview')).setHeading();
+		const prevWrap = containerEl.createDiv({ cls: 'ap-preview-wrap' });
+		const canvas = prevWrap.createEl('canvas', { cls: 'ap-preview', attr: { role: 'img', 'aria-label': t('preview') } });
+		this.preview = new StylePreview(p, canvas);
+		this.legend(containerEl);
+	}
+
+	private art: { id: EffectId; canvas: HTMLCanvasElement }[] = [];
+	private artFrame = 0;
+
+	/** The cards play their effect in turn-free loops; nothing runs once the tab is closed. */
+	private startArt(): void {
+		const win = this.containerEl.win;
+		const css = win.getComputedStyle(this.containerEl);
+		const faint = css.getPropertyValue('--text-faint').trim() || '#888888';
+		const color = css.getPropertyValue('--interactive-accent').trim() || '#7f9bff';
+		const still = this.plugin.motionReduced;
+		let last = -Infinity;
+		const frame = (now: number): void => {
+			this.artFrame = still ? 0 : win.requestAnimationFrame(frame);
+			if (now - last < 30) return;
+			last = now;
+			this.art.forEach(({ id, canvas }, i) => {
+				const [w, h] = [canvas.clientWidth, canvas.clientHeight];
+				if (!w || !h) return;
+				const g = prepareCanvas(canvas, w, h, 2);
+				if (g) drawEffect(g, id, w, h, still ? 0.42 : (now / 2200 + i * 0.13) % 1, color, faint);
+			});
+		};
+		this.artFrame = win.requestAnimationFrame(frame);
+	}
+
+	private stopArt(): void {
+		this.containerEl.win.cancelAnimationFrame(this.artFrame);
+		this.artFrame = 0;
+		this.art = [];
+	}
+
+	private renderPanel(host: HTMLElement): void {
+		const containerEl = host;
+		const p = this.plugin;
+		const s = p.settings;
+		// Monitor and captions
+		const densityRow = new Setting(containerEl)
+			.setName(t('density'))
+			.setDesc(t('densityDesc'))
+			.addDropdown((d) => {
+				for (const x of DENSITIES) d.addOption(x, t(x === 'compact' ? 'densityCompact' : 'densityComfortable'));
+				d.setValue(s.density).onChange(async (v) => {
+					s.density = v as Density;
+					syncDensity();
+					await p.saveSettings();
+					p.scheduleUi();
+				});
+			});
+		const syncDensity = this.resettable(densityRow, 'density', () => p.scheduleUi());
+		this.toggle(containerEl, 'captions', 'captions', 'captionsDesc', () => p.overlays.renderCaptions(Date.now()));
+		this.toggle(containerEl, 'statusBar', 'statusBarShow', 'statusBarShowDesc', () => p.updateStatus());
+
+		// Colors
+		new Setting(containerEl).setName(t('agentColors')).setHeading();
+		this.toggle(containerEl, 'colorBlind', 'colorBlind', 'colorBlindDesc', () => {
+			p.recolor();
+			this.render();
+		});
+		containerEl.createEl('p', { cls: 'setting-item-description', text: t('agentColorsDesc') });
+		const grid = containerEl.createDiv({ cls: 'ap-color-grid' });
+		for (const agent of KNOWN_AGENTS) {
+			const def = baseColor(agent, s.colorBlind);
+			new Setting(grid)
+				.setName(displayName(agent))
+				.addColorPicker((c) =>
+					c.setValue((s.colorOverrides[agent] ?? def).toLowerCase()).onChange(async (v) => {
+						if (v.toLowerCase() === def.toLowerCase()) delete s.colorOverrides[agent];
+						else s.colorOverrides[agent] = v;
+						await p.saveSettings();
+						p.recolor();
+					}),
+				)
+				.addExtraButton((b) =>
+					b
+						.setIcon('rotate-ccw')
+						.setTooltip(t('resetColor'))
+						.setDisabled(!s.colorOverrides[agent])
+						.onClick(async () => {
+							delete s.colorOverrides[agent];
+							await p.saveSettings();
+							p.recolor();
+							this.render();
+						}),
+				);
+		}
 
 		// Language
 		new Setting(containerEl).setName(t('secLanguage')).setHeading();
@@ -232,9 +424,18 @@ export class PulseSettingTab extends PluginSettingTab {
 					this.render();
 				});
 			});
+		new Setting(containerEl).setName(t('resetAll')).setHeading();
+		this.confirmed(new Setting(containerEl).setName(t('resetAll')).setDesc(t('resetAllDesc')), t('resetColor'), async () => {
+			await p.resetSettings();
+			this.render();
+		});
+	}
 
+	private renderHistory(host: HTMLElement): void {
+		const containerEl = host;
+		const p = this.plugin;
+		const s = p.settings;
 		// Recording & History
-		new Setting(containerEl).setName(t('secSources')).setHeading();
 		this.toggle(containerEl, 'enabled', 'enabled', 'enabledDesc', () => p.restartSources());
 		this.toggle(containerEl, 'showVaultChanges', 'vaultChanges', 'vaultChangesDesc', () => {});
 		new Setting(containerEl)
@@ -349,98 +550,13 @@ export class PulseSettingTab extends PluginSettingTab {
 			await p.clearLog();
 			void this.refreshStorage();
 		});
+	}
 
-		// Look
-		new Setting(containerEl).setName(t('secLook')).setHeading();
-		const styleRow = new Setting(containerEl)
-			.setName(t('effectStyle'))
-			.setDesc(t('styleDesc'))
-			.addDropdown((d) => {
-				for (const st of STYLES) d.addOption(st, t(STYLE_KEYS[st]));
-				d.setValue(s.style).onChange((v) => {
-					p.setStyle(v as StyleName);
-					syncStyle();
-				});
-			});
-		const syncStyle = this.resettable(styleRow, 'style', () => p.setStyle(s.style));
-		const prevWrap = containerEl.createDiv({ cls: 'ap-preview-wrap' });
-		const canvas = prevWrap.createEl('canvas', { cls: 'ap-preview', attr: { role: 'img', 'aria-label': t('preview') } });
-		this.preview = new StylePreview(p, canvas);
-
-		this.legend(containerEl);
-
-		this.toggle(containerEl, 'trail', 'trail', 'trailDesc', () => p.applyStyle());
-		this.slider(containerEl, 'durationMs', 'duration', 'durationDesc', [400, 6000, 100], ' ms');
-		this.slider(containerEl, 'intensity', 'intensity', 'intensityDesc', [0.2, 1.5, 0.1], '×');
-		this.slider(containerEl, 'maxLanes', 'maxLanes', 'maxLanesDesc', [1, 12, 1]);
-		const qualityKeys = { auto: 'qualityAuto', low: 'qualityLow', high: 'qualityHigh' } as const;
-		const qualityRow = new Setting(containerEl)
-			.setName(t('quality'))
-			.setDesc(t('qualityDesc'))
-			.addDropdown((d) => {
-				for (const q of QUALITY_PREFS) d.addOption(q, t(qualityKeys[q]));
-				d.setValue(s.quality).onChange((v) => {
-					p.setQuality(v as QualityPref);
-					syncQuality();
-				});
-			});
-		const syncQuality = this.resettable(qualityRow, 'quality', () => p.setQuality(s.quality));
-		this.toggle(containerEl, 'reduceMotion', 'reduceMotion', 'reduceMotionDesc', () => p.setReduceMotion(s.reduceMotion));
-
-		// Monitor and captions
-		new Setting(containerEl).setName(t('secPanel')).setHeading();
-		const densityRow = new Setting(containerEl)
-			.setName(t('density'))
-			.setDesc(t('densityDesc'))
-			.addDropdown((d) => {
-				for (const x of DENSITIES) d.addOption(x, t(x === 'compact' ? 'densityCompact' : 'densityComfortable'));
-				d.setValue(s.density).onChange(async (v) => {
-					s.density = v as Density;
-					syncDensity();
-					await p.saveSettings();
-					p.scheduleUi();
-				});
-			});
-		const syncDensity = this.resettable(densityRow, 'density', () => p.scheduleUi());
-		this.toggle(containerEl, 'captions', 'captions', 'captionsDesc', () => p.overlays.renderCaptions(Date.now()));
-		this.toggle(containerEl, 'statusBar', 'statusBarShow', 'statusBarShowDesc', () => p.updateStatus());
-
-		// Colors
-		new Setting(containerEl).setName(t('agentColors')).setHeading();
-		this.toggle(containerEl, 'colorBlind', 'colorBlind', 'colorBlindDesc', () => {
-			p.recolor();
-			this.render();
-		});
-		containerEl.createEl('p', { cls: 'setting-item-description', text: t('agentColorsDesc') });
-		const grid = containerEl.createDiv({ cls: 'ap-color-grid' });
-		for (const agent of KNOWN_AGENTS) {
-			const def = baseColor(agent, s.colorBlind);
-			new Setting(grid)
-				.setName(displayName(agent))
-				.addColorPicker((c) =>
-					c.setValue((s.colorOverrides[agent] ?? def).toLowerCase()).onChange(async (v) => {
-						if (v.toLowerCase() === def.toLowerCase()) delete s.colorOverrides[agent];
-						else s.colorOverrides[agent] = v;
-						await p.saveSettings();
-						p.recolor();
-					}),
-				)
-				.addExtraButton((b) =>
-					b
-						.setIcon('rotate-ccw')
-						.setTooltip(t('resetColor'))
-						.setDisabled(!s.colorOverrides[agent])
-						.onClick(async () => {
-							delete s.colorOverrides[agent];
-							await p.saveSettings();
-							p.recolor();
-							this.render();
-						}),
-				);
-		}
-
+	private renderPrivacy(host: HTMLElement): void {
+		const containerEl = host;
+		const p = this.plugin;
+		const s = p.settings;
 		// Privacy
-		new Setting(containerEl).setName(t('secPrivacy')).setHeading();
 		this.toggle(containerEl, 'blurNames', 'blur', 'blurDesc', () => p.setBlur(s.blurNames));
 		new Setting(containerEl)
 			.setName(t('exclude'))
@@ -460,9 +576,13 @@ export class PulseSettingTab extends PluginSettingTab {
 						}, 600);
 					});
 			});
+	}
 
+	private renderConnect(host: HTMLElement): void {
+		const containerEl = host;
+		const p = this.plugin;
+		const s = p.settings;
 		// Connect agents
-		new Setting(containerEl).setName(t('secConnect')).setHeading();
 		const ready = p.isVaultSetUp();
 		new Setting(containerEl)
 			.setName(t('setup'))
@@ -492,12 +612,6 @@ export class PulseSettingTab extends PluginSettingTab {
 			.setName(t('orkestra'))
 			.setDesc(t('orkestraDesc'))
 			.addButton((b) => b.setButtonText(t('openLink')).onClick(() => window.open(ORKESTRA_URL)));
-
-		new Setting(containerEl).setName(t('resetAll')).setHeading();
-		this.confirmed(new Setting(containerEl).setName(t('resetAll')).setDesc(t('resetAllDesc')), t('resetColor'), async () => {
-			await p.resetSettings();
-			this.render();
-		});
 	}
 
 	/** Button that asks for a second click before it acts. */
@@ -563,6 +677,7 @@ export class PulseSettingTab extends PluginSettingTab {
 	}
 
 	hide(): void {
+		this.stopArt();
 		this.storageDescEl = null;
 		this.customRetentionOpen = false;
 		this.preview?.destroy();

@@ -7,7 +7,8 @@ import { hash32 } from '../colors';
 import { DEMO_MS } from '../demo';
 import { prepareCanvas, type Surface } from '../effects/Animator';
 import { drawScene, type Pt } from '../effects/draw';
-import { STYLES, type StyleName } from '../effects/Scene';
+import { STYLES } from '../effects/Scene';
+import { lookOf, SIGNATURES, type EffectId, type LookId } from '../effects/registry';
 import { t, type StrKey } from '../i18n';
 import { IDLE_MS, type LaneState } from '../lanes';
 import type AgentPulsePlugin from '../main';
@@ -31,7 +32,7 @@ const SPEEDS = [1, 4, 16];
 const SPARK_W = 56;
 const SPARK_H = 14;
 
-export const STYLE_KEYS: Record<StyleName, StrKey> = {
+export const STYLE_KEYS: Record<EffectId, StrKey> = {
 	comet: 'styleComet',
 	synapse: 'styleSynapse',
 	ripple: 'styleRipple',
@@ -42,7 +43,42 @@ export const STYLE_KEYS: Record<StyleName, StrKey> = {
 	beam: 'styleBeam',
 	spark: 'styleSpark',
 	orbit: 'styleOrbit',
+	relay: 'styleRelay',
+	current: 'styleCurrent',
+	charge: 'styleCharge',
+	sweep: 'styleSweep',
+	drop: 'styleDrop',
+	veil: 'styleVeil',
+	pollen: 'stylePollen',
+	packet: 'stylePacket',
+	beacon: 'styleBeacon',
+	pull: 'stylePull',
+	span: 'styleSpan',
+	weave: 'styleWeave',
+	refract: 'styleRefract',
 };
+
+export const LOOK_KEYS: Record<LookId, StrKey> = {
+	nerve: 'lookNerve',
+	stream: 'lookStream',
+	reactor: 'lookReactor',
+	compass: 'lookCompass',
+	wave: 'lookWave',
+	ribbon: 'lookRibbon',
+	petals: 'lookPetals',
+	circuit: 'lookCircuit',
+	isles: 'lookIsles',
+	vortex: 'lookVortex',
+	bridges: 'lookBridges',
+	mandala: 'lookMandala',
+	crystal: 'lookCrystal',
+};
+
+/** Name of an effect; the ones made for a look say so: "Relay (for Nerve)". */
+export function effectLabel(id: EffectId): string {
+	const look = lookOf(id);
+	return look ? `${t(STYLE_KEYS[id])} ${t('forLook', { look: t(LOOK_KEYS[look]) })}` : t(STYLE_KEYS[id]);
+}
 
 /** What the agent is doing, readable without the text. */
 const OP_ICONS: Record<Op, string> = {
@@ -138,7 +174,7 @@ interface Els {
 }
 
 function iconButton(parent: HTMLElement, icon: string, label: string, onClick: (e: MouseEvent) => void, cls = ''): HTMLButtonElement {
-	const b = parent.createEl('button', { cls: `clickable-icon ap-icon-btn ${cls}`.trim(), attr: { 'aria-label': label, title: label } });
+	const b = parent.createEl('button', { cls: `clickable-icon ap-icon-btn ${cls}`.trim(), attr: { 'aria-label': label } });
 	setIcon(b, icon);
 	b.addEventListener('click', onClick);
 	return b;
@@ -150,7 +186,7 @@ function setButton(b: HTMLButtonElement, icon: string, label: string): void {
 		setIcon(b, icon);
 	}
 	b.setAttr('aria-label', label);
-	b.setAttr('title', label);
+	b.setAttr('aria-label', label);
 }
 
 function clock(ms: number): string {
@@ -316,13 +352,20 @@ export class Monitor extends Component implements Surface {
 		});
 		this.root = root;
 
-		const header = root.createDiv({ cls: 'ap-mon-header', attr: { title: t('dragTip') } });
+		const header = root.createDiv({ cls: 'ap-mon-header' });
 		const live = header.createSpan({ cls: 'ap-live-dot', attr: { 'aria-hidden': 'true' } });
 		header.createSpan({ cls: 'ap-mon-title', text: t('monitorTitle') });
 		const controls = header.createDiv({ cls: 'ap-mon-controls' });
-		const styleSel = controls.createEl('select', { cls: 'dropdown ap-style-select', attr: { 'aria-label': t('effectStyle'), title: t('effectStyle') } });
-		for (const st of STYLES) styleSel.createEl('option', { value: st, text: t(STYLE_KEYS[st]) });
-		styleSel.addEventListener('change', () => this.plugin.setStyle(styleSel.value as StyleName));
+		const styleSel = controls.createEl('select', { cls: 'dropdown ap-style-select', attr: { 'aria-label': t('effectStyle') } });
+		styleSel.createEl('option', { value: 'match', text: t('matchShort') });
+		const general = styleSel.createEl('optgroup', { attr: { label: t('fGeneral') } });
+		for (const st of STYLES) general.createEl('option', { value: st, text: effectLabel(st) });
+		const own = styleSel.createEl('optgroup', { attr: { label: t('fLook') } });
+		for (const st of SIGNATURES) own.createEl('option', { value: st, text: effectLabel(st) });
+		styleSel.addEventListener('change', () => {
+			if (styleSel.value === 'match') this.plugin.setMatchLook(true);
+			else this.plugin.setStyle(styleSel.value as EffectId);
+		});
 		const moreBtn = iconButton(controls, 'more-horizontal', t('moreOptions'), () => this.openMenu());
 		iconButton(controls, 'x', t('close'), () => this.close());
 
@@ -331,7 +374,7 @@ export class Monitor extends Component implements Surface {
 		const warn = body.createDiv({ cls: 'ap-warn is-hidden', attr: { role: 'status' } });
 		setIcon(warn.createSpan({ cls: 'ap-warn-icon', attr: { 'aria-hidden': 'true' } }), 'alert-triangle');
 		const warnText = warn.createSpan({ cls: 'ap-warn-text' });
-		const warnDismiss = warn.createEl('button', { cls: 'clickable-icon ap-warn-close', attr: { 'aria-label': t('close'), title: t('close') } });
+		const warnDismiss = warn.createEl('button', { cls: 'clickable-icon ap-warn-close', attr: { 'aria-label': t('close') } });
 		setIcon(warnDismiss, 'x');
 		warnDismiss.addEventListener('click', () => {
 			this.dismissedWarnCount = Math.max(this.dismissedWarnCount, this.activeNonHumanAgents(Date.now()).length);
@@ -347,7 +390,7 @@ export class Monitor extends Component implements Surface {
 		const livePane = body.createDiv({ cls: 'ap-tab-pane' });
 		const sum = livePane.createDiv({ cls: 'ap-sum', attr: { role: 'group', 'aria-label': t('session') } });
 		const cell = (key: StrKey): HTMLElement => {
-			const c = sum.createDiv({ cls: 'ap-sum-cell', attr: { title: t(key) } });
+			const c = sum.createDiv({ cls: 'ap-sum-cell', attr: { 'aria-label': t(key) } });
 			const n = c.createDiv({ cls: 'ap-sum-n', text: '0' });
 			c.createDiv({ cls: 'ap-sum-label', text: t(key) });
 			return n;
@@ -384,13 +427,13 @@ export class Monitor extends Component implements Surface {
 		const scrub = replay.createEl('input', {
 			cls: 'ap-scrub',
 			type: 'range',
-			attr: { min: '0', max: '1000', step: '1', value: '1000', 'aria-label': t('replayPosition'), title: t('replayPosition') },
+			attr: { min: '0', max: '1000', step: '1', value: '1000', 'aria-label': t('replayPosition') },
 		});
 		scrub.addEventListener('input', () => {
 			const r = this.replayer.range();
 			if (r) this.replayer.seek(r[0] + ((r[1] - r[0]) * Number(scrub.value)) / 1000);
 		});
-		const speedSel = replay.createEl('select', { cls: 'dropdown ap-speed', attr: { 'aria-label': t('replaySpeed'), title: t('replaySpeed') } });
+		const speedSel = replay.createEl('select', { cls: 'dropdown ap-speed', attr: { 'aria-label': t('replaySpeed') } });
 		for (const sp of SPEEDS) speedSel.createEl('option', { value: String(sp), text: `${sp}×` });
 		speedSel.value = String(this.replayer.speed);
 		speedSel.addEventListener('change', () => (this.replayer.speed = Number(speedSel.value) || 1));
@@ -471,14 +514,14 @@ export class Monitor extends Component implements Surface {
 		const demoMainIcon = demoMain.createSpan({ cls: 'ap-demo-btn-icon', attr: { 'aria-hidden': 'true' } });
 		const demoMainLabel = demoMain.createSpan({ cls: 'ap-demo-btn-label' });
 		demoMain.addEventListener('click', () => (this.plugin.demo.running ? this.plugin.demo.stop() : this.plugin.startDemo()));
-		const demoClose = demoActions.createEl('button', { cls: 'ap-demo-btn', attr: { title: t('closeDemoTip'), 'aria-label': t('closeDemoTip') } });
+		const demoClose = demoActions.createEl('button', { cls: 'ap-demo-btn', attr: { 'aria-label': t('closeDemoTip') } });
 		setIcon(demoClose.createSpan({ cls: 'ap-demo-btn-icon', attr: { 'aria-hidden': 'true' } }), 'x');
 		demoClose.createSpan({ cls: 'ap-demo-btn-label', text: t('closeDemo') });
 		demoClose.addEventListener('click', () => this.plugin.closeDemo());
 		this.demoMainIcon = demoMainIcon;
 
 		const footer = root.createDiv({ cls: 'ap-mon-footer' });
-		const detailsBtn = footer.createEl('button', { cls: 'ap-details-toggle', attr: { 'aria-expanded': 'false', title: t('details'), 'aria-label': t('details') } });
+		const detailsBtn = footer.createEl('button', { cls: 'ap-details-toggle', attr: { 'aria-expanded': 'false', 'aria-label': t('details') } });
 		setIcon(detailsBtn.createSpan({ cls: 'ap-details-chevron' }), 'chevron-right');
 		detailsBtn.createSpan({ cls: 'ap-details-label', text: t('details') });
 		detailsBtn.addEventListener('click', () => this.setDetails(!this.details));
@@ -486,10 +529,10 @@ export class Monitor extends Component implements Surface {
 		const histFootQuick = footer.createEl('button', { cls: 'ap-details-toggle ap-footer-hist-btn', text: t('tabHistory') });
 		histFootQuick.addEventListener('click', () => this.switchTab(this.activeTab === 'live' ? 'history' : 'live'));
 
-		const pill = root.createEl('button', { cls: 'ap-mon-pill', attr: { 'aria-label': t('expand'), title: t('expand') } });
+		const pill = root.createEl('button', { cls: 'ap-mon-pill', attr: { 'aria-label': t('expand') } });
 		const pillDot = pill.createSpan({ cls: 'ap-live-dot', attr: { 'aria-hidden': 'true' } });
 		const pillText = pill.createSpan({ cls: 'ap-pill-text' });
-		const resize = root.createDiv({ cls: 'ap-mon-resize', attr: { role: 'separator', tabindex: '0', 'aria-label': t('resizeTip'), title: t('resizeTip') } });
+		const resize = root.createDiv({ cls: 'ap-mon-resize', attr: { role: 'separator', tabindex: '0', 'aria-label': t('resizeTip') } });
 
 		this.els = {
 			filter,
@@ -741,9 +784,10 @@ export class Monitor extends Component implements Surface {
 			dot.toggleClass('is-replay', replaying);
 			dot.toggleClass('is-quiet', quiet);
 		}
-		els.live.setAttr('title', paused ? t('statePaused') : replaying ? t('stateReplay') : t('stateLive'));
+		els.live.setAttr('aria-label', paused ? t('statePaused') : replaying ? t('stateReplay') : t('stateLive'));
 		setTextIfChanged(els.pillText, t('statusBar', { n: p.lanes.active(now).length }));
-		if (els.styleSel.value !== s.style) els.styleSel.value = s.style;
+		const chosen = s.matchLook ? 'match' : s.style;
+		if (els.styleSel.value !== chosen) els.styleSel.value = chosen;
 		root.toggleClass('ap-blur-names', s.blurNames);
 		root.toggleClass('ap-reduce-motion', p.motionReduced);
 		root.toggleClass('has-details', s.monitor.details);
@@ -859,8 +903,8 @@ export class Monitor extends Component implements Surface {
 			if (ev.model) metaParts.push(ev.model);
 			if (metaParts.length > 0) body.createSpan({ cls: 'ap-hist-sub', text: metaParts.join(' · ') });
 			const timeEl = item.createSpan({ cls: 'ap-feed-time', text: timeAgo(ev.ts, now) });
-			timeEl.setAttr('title', new Date(ev.ts).toLocaleString());
-			item.setAttr('title', blur ? displayName(ev.agent) : `${displayName(ev.agent)} ${sentence}`);
+			timeEl.setAttr('aria-label', new Date(ev.ts).toLocaleString());
+			item.setAttr('aria-label', blur ? displayName(ev.agent) : `${displayName(ev.agent)} ${sentence}`);
 			if (ev.path) item.addEventListener('click', () => this.plugin.openNote(ev.path!));
 			else item.addClass('is-static');
 		}
@@ -886,7 +930,7 @@ export class Monitor extends Component implements Surface {
 		if (!on) return;
 		const add = (agent: string | null, text: string, tip: string) => {
 			const pressed = p.focus === agent;
-			const b = els.filter.createEl('button', { cls: 'ap-filter-btn', attr: { 'aria-pressed': String(pressed), title: tip, 'data-agent': agent ?? '' } });
+			const b = els.filter.createEl('button', { cls: 'ap-filter-btn', attr: { 'aria-pressed': String(pressed), 'aria-label': tip, 'data-agent': agent ?? '' } });
 			if (agent !== null) {
 				b.setCssProps({ '--ap-color': colors.get(agent) ?? '' });
 				b.createSpan({ cls: 'ap-dot', attr: { 'aria-hidden': 'true' } });
@@ -923,7 +967,7 @@ export class Monitor extends Component implements Surface {
 		const total = n.reads + n.writes;
 		const tip = `${t('readsTip', { n: n.reads })}, ${t('writesTip', { n: n.writes })}`;
 		const row = parent.createDiv({ cls: 'ap-top-item', attr: { role: 'listitem' } });
-		const b = row.createEl('button', { cls: 'ap-top-btn', attr: { title: tip } });
+		const b = row.createEl('button', { cls: 'ap-top-btn', attr: { 'aria-label': tip } });
 		b.setCssProps({ '--ap-p': `${Math.round((total / max) * 100)}%`, '--ap-w': `${Math.round((n.writes / total) * 100)}%` });
 		b.createSpan({ cls: 'ap-note ap-top-name', text: noteName(n.path) });
 		b.createSpan({ cls: 'ap-top-n', text: String(total) });
@@ -955,7 +999,7 @@ export class Monitor extends Component implements Surface {
 		if (this.demoWasRunning !== running) {
 			this.demoWasRunning = running;
 			if (this.demoMainIcon) setIcon(this.demoMainIcon, running ? 'square' : 'play');
-			els.demoMain.setAttr('title', running ? t('stopDemo') : t('startDemo'));
+			els.demoMain.setAttr('aria-label', running ? t('stopDemo') : t('startDemo'));
 		}
 		setTextIfChanged(els.demoMainLabel, running ? t('stopDemo') : t('startDemo'));
 	}
@@ -1023,7 +1067,7 @@ export class Monitor extends Component implements Surface {
 		const [writesEl, writes] = count('pencil');
 		const noteEl = el.createEl('button', { cls: 'ap-lane-note' });
 		const op = opText(noteEl);
-		const spark = el.createEl('canvas', { cls: 'ap-spark', attr: { role: 'img', 'aria-label': t('sparkTip'), title: t('sparkTip') } });
+		const spark = el.createEl('canvas', { cls: 'ap-spark', attr: { role: 'img', 'aria-label': t('sparkTip') } });
 		const act = el.createSpan({ cls: 'ap-activity', attr: { 'aria-hidden': 'true' } });
 		for (let i = 0; i < 3; i++) act.createSpan();
 		const row: Row = { el, icon, line: noteEl, path: null, name, badge, readsEl, reads, writesEl, writes, ...op, spark, sig: '' };
@@ -1048,10 +1092,10 @@ export class Monitor extends Component implements Surface {
 			setIcon(row.icon, OP_ICONS[lane.op]);
 		}
 		row.name.setText(lane.sub ? displayName(lane.agent) : lane.label);
-		row.name.setAttr('title', lane.label);
+		row.name.setAttr('aria-label', lane.label);
 		const badge = lane.sub ? (lane.subType ?? t('subagent')) : '';
 		row.badge.setText(badge);
-		row.badge.setAttr('title', badge);
+		row.badge.setAttr('aria-label', badge);
 		row.badge.toggleClass('is-hidden', !badge);
 		row.reads.data = String(lane.reads);
 		row.writes.data = String(lane.writes);
@@ -1059,11 +1103,11 @@ export class Monitor extends Component implements Surface {
 			[row.readsEl, 'readsTip', lane.reads],
 			[row.writesEl, 'writesTip', lane.writes],
 		] as const) {
-			el.setAttr('title', t(tip, { n }));
+			el.setAttr('aria-label', t(tip, { n }));
 			el.setAttr('aria-label', t(tip, { n }));
 		}
 		const full = setOpText(row, lane.op, lane.path);
-		row.line.setAttr('title', blur ? row.before.data.trim() : full);
+		row.line.setAttr('aria-label', blur ? row.before.data.trim() : full);
 	}
 
 	private drawSpark(canvas: HTMLCanvasElement, lane: LaneState, now: number): void {
@@ -1107,7 +1151,7 @@ export class Monitor extends Component implements Surface {
 			slot.agent.setText(ev.label);
 			const sentence = setOpText(slot, ev.op, ev.path);
 			slot.before.data = ` ${slot.before.data}`;
-			slot.el.setAttr('title', blur ? ev.label : `${ev.label} ${sentence}`);
+			slot.el.setAttr('aria-label', blur ? ev.label : `${ev.label} ${sentence}`);
 			slot.el.toggleClass('is-static', !ev.path);
 			slot.el.tabIndex = ev.path ? 0 : -1;
 			slot.el.setAttr('aria-label', ev.path && !blur ? t('openNote', { note: slot.note.textContent ?? '' }) : ev.label);
@@ -1146,14 +1190,14 @@ export class Monitor extends Component implements Surface {
 		this.root?.toggleClass('is-replay', playing);
 		if (!r) {
 			els.when.setText('');
-			els.when.setAttr('title', t('replayEmpty'));
+			els.when.setAttr('aria-label', t('replayEmpty'));
 			return;
 		}
 		const span = Math.max(1, r[1] - r[0]);
 		const at = playing || this.replayer.cursor ? Math.max(r[0], Math.min(r[1], this.replayer.cursor || r[1])) : r[1];
 		els.scrub.value = String(Math.round(((at - r[0]) / span) * 1000));
 		els.when.setText(timeAgo(at, Date.now()));
-		els.when.setAttr('title', new Date(at).toLocaleTimeString());
+		els.when.setAttr('aria-label', new Date(at).toLocaleTimeString());
 	}
 
 	// --- mini map (Surface) ---

@@ -274,7 +274,8 @@ Facts for agents reading this repo:
 - Caption strip on the Graph, Local graph, Galaxy View and Mindscape views. It can be compact or full, and pinned or auto-hiding after 20 seconds of silence.
 
 **Graph effects**
-- Ten styles: Comet, Energy beam, Target lock, Orbit, Sparks, Synapse, Ripple, Constellation, Heat, Minimal.
+- Ten general styles: Comet, Energy beam, Target lock, Orbit, Sparks, Synapse, Ripple, Constellation, Heat, Minimal.
+- Thirteen styles made for one Mindscape look, such as *Relay (for Nerve)*. **Match the open look** picks them by itself.
 - Pulses travel along links when the agent moves between linked notes, and in an arc otherwise. The last few steps of each agent stay as a line that fades (**Recent path**, Comet and Synapse).
 - Own head and trail for Claude, OpenAI (Codex, ChatGPT), Google (Gemini, Antigravity), local models (Ollama, LM Studio, llama.cpp) and everyone else; own mark for read, write, search, create and delete.
 - Agents working on the same note take places around it instead of covering each other. With more agents than **Simultaneous lanes**, the rest show as small rings.
@@ -314,7 +315,7 @@ Options in **Settings → Agent Pulse** are grouped in workflow order:
 | **Language** | Auto (follows Obsidian) or one of 12 languages |
 | **Sources** | Enable live tracking, show your own vault edits, legacy Cortex log, recording-behavior note, **Log retention profile** (*Light* / *Balanced* / *Extended* / *Custom*), **Multiple-agent warning** |
 | **Storage & cleanup** | Live disk usage readout (`B`/`KB`/`MB`/`GB` vs cap), **Trim old logs**, two-click **Clear event log** |
-| **Look** | Ten effect styles with live preview and shape legend, **Recent path**, duration, intensity, simultaneous lanes, quality tier, reduce motion |
+| **Look** | Effect cards with moving pictures, *Match the open look*, recommendations, shape legend, **Recent path**, duration, intensity, simultaneous lanes, quality tier, reduce motion |
 | **Monitor and captions** | Row spacing (*Comfortable* / *Compact*), caption strip, status bar item |
 | **Agent colors** | Color-blind-safe palette (Okabe-Ito) and per-agent color overrides |
 | **Privacy** | **Blur note names**, excluded path globs |
@@ -396,7 +397,7 @@ interface AgentPulseApi {
   on(cb: (ev: PulseEvent) => void): () => void;      // returns unsubscribe
   recent(ms?: number): PulseEvent[];                  // newest last
   colorFor(agent: string, sub?: string): string;      // CSS hex, adapted to the theme
-  style(): { name: string; durationMs: number; intensity: number };
+  style(look?: string): { name: string; durationMs: number; intensity: number };
   claimNative(viewType: string): () => void;          // returns release
 }
 
@@ -761,7 +762,8 @@ Bu depoyu okuyan ajanlar için kısa bilgiler:
 - Graf, Yerel graf, Galaxy View ve Mindscape görünümlerinde alt yazı şeridi. Kompakt ya da tam olabilir; sabitlenebilir ya da 20 saniye sessizlikten sonra kendiliğinden gizlenir.
 
 **Grafik efektleri**
-- On stil: Comet, Enerji hattı, Hedef kilidi, Yörünge, Kıvılcım, Synapse, Ripple, Constellation, Heat, Minimal.
+- On genel stil: Comet, Enerji hattı, Hedef kilidi, Yörünge, Kıvılcım, Synapse, Ripple, Constellation, Heat, Minimal.
+- Tek bir Mindscape görünümü için yapılmış on üç stil, örneğin *Sinaps sıçraması (Sinir için)*. **Açık görünüme uy** bunları kendisi seçer.
 - Ajan bağlantılı notlar arasında geçince darbe bağlantı boyunca, bağlantısızsa bir yay çizerek ilerler. Her ajanın son birkaç adımı yavaşça solan bir çizgi olarak kalır (**Son yol**; Comet ve Synapse).
 - Claude, OpenAI (Codex, ChatGPT), Google (Gemini, Antigravity), yerel modeller (Ollama, LM Studio, llama.cpp) ve diğerleri için ayrı baş ve iz; okuma, yazma, arama, oluşturma ve silme için ayrı işaret.
 - Aynı not üzerinde çalışan ajanlar üst üste binmez, notun çevresine dizilir. Ajan sayısı **Eş zamanlı kulvar** ayarını aşarsa fazlası küçük halkalarla gösterilir.
@@ -801,7 +803,7 @@ Bu depoyu okuyan ajanlar için kısa bilgiler:
 | **Dil** | Otomatik (Obsidian'ı izler) ya da 12 dilden biri |
 | **Kaynaklar** | Canlı izlemeyi aç, kendi kasa değişikliklerini göster, eski Cortex günlüğü, kayıt davranışı notu, **Kayıt saklama profili** (*Hafif* / *Dengeli* / *Geniş* / *Özel*), **Çoklu uygulama uyarısı** |
 | **Depolama ve temizlik** | Canlı disk kullanım göstergesi (`B`/`KB`/`MB`/`GB` ve üst sınır), **Sıkıştır**, iki tıkla **Olay günlüğünü temizle** |
-| **Görünüm** | Canlı önizlemeli 6 efekt stili ve şekil göstergesi, **Son yol**, süre, yoğunluk, eş zamanlı kulvar, kalite kademesi, hareketi azalt |
+| **Görünüm** | Hareketli efekt kartları, *Açık görünüme uy*, öneriler, şekil göstergesi, **Son yol**, süre, yoğunluk, eş zamanlı kulvar, kalite kademesi, hareketi azalt |
 | **Monitör ve alt yazılar** | Satır aralığı (*Rahat* / *Sıkı*), alt yazı şeridi, durum çubuğu öğesi |
 | **Ajan renkleri** | Renk körlüğüne uygun palet (Okabe-Ito) ve ajan başına renk seçimi |
 | **Gizlilik** | **Not adlarını bulanıklaştır**, hariç tutulan yol desenleri |
@@ -885,7 +887,7 @@ interface AgentPulseApi {
   on(cb: (ev: PulseEvent) => void): () => void;      // aboneliği bırakma işlevini döndürür
   recent(ms?: number): PulseEvent[];                  // en yeni sonda
   colorFor(agent: string, sub?: string): string;      // CSS hex, temaya uyarlanmış
-  style(): { name: string; durationMs: number; intensity: number };
+  style(look?: string): { name: string; durationMs: number; intensity: number };
   claimNative(viewType: string): () => void;          // bırakma işlevini döndürür
 }
 

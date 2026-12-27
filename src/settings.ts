@@ -1,5 +1,5 @@
 import type { LangPref } from './i18n';
-import { STYLES, type StyleName } from './effects/Scene';
+import { EFFECTS, type EffectId } from './effects/registry';
 import { QUALITY_PREFS, type QualityPref } from './effects/quality';
 
 export interface MonitorGeom {
@@ -52,7 +52,9 @@ export interface PulseSettings {
 	maxLogBytes: number;
 	/** Warn in the monitor when this many distinct agents/sessions are active at once (0 = off). */
 	multiAgentWarnAt: number;
-	style: StyleName;
+	style: EffectId;
+	/** Use the effect made for the Mindscape look that is open. */
+	matchLook: boolean;
 	durationMs: number;
 	intensity: number;
 	maxLanes: number;
@@ -80,6 +82,7 @@ export const DEFAULTS: PulseSettings = {
 	maxLogBytes: 2 * 1024 * 1024, // 2 MB
 	multiAgentWarnAt: 3,
 	style: 'comet',
+	matchLook: true,
 	durationMs: 1800,
 	intensity: 1,
 	maxLanes: 6,
@@ -138,7 +141,8 @@ export function mergeSettings(raw: unknown): PulseSettings {
 			: DEFAULTS.retentionHours,
 		maxLogBytes: Math.round(clampNum(o.maxLogBytes, 64 * 1024, 100 * 1024 * 1024, DEFAULTS.maxLogBytes)),
 		multiAgentWarnAt: Math.round(clampNum(o.multiAgentWarnAt, 0, 12, DEFAULTS.multiAgentWarnAt)),
-		style: STYLES.includes(o.style as StyleName) ? (o.style as StyleName) : DEFAULTS.style,
+		style: EFFECTS.includes(o.style as EffectId) ? (o.style as EffectId) : DEFAULTS.style,
+		matchLook: bool(o.matchLook, DEFAULTS.matchLook),
 		durationMs: clampNum(o.durationMs, 400, 6000, DEFAULTS.durationMs),
 		intensity: clampNum(o.intensity, 0.2, 1.5, DEFAULTS.intensity),
 		maxLanes: Math.round(clampNum(o.maxLanes, 1, 12, DEFAULTS.maxLanes)),

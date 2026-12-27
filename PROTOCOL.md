@@ -63,8 +63,9 @@ interface AgentPulseApi {
   on(cb: (ev: PulseEvent) => void): () => void;           // returns unsubscribe
   recent(ms?: number): PulseEvent[];                       // newest last
   colorFor(agent: string, sub?: string): string;           // CSS hex, theme-adapted
-  style(): { name: 'comet'|'synapse'|'ripple'|'constellation'|'heat'|'minimal'|'target'|'beam'|'spark'|'orbit'; durationMs: number; intensity: number };
-  claimNative(viewType: string): () => void;               // a view that draws pulses itself; Agent Pulse skips its 2D overlay for that view type
+  // look = id of the look the caller draws in; may then answer with an effect made for it ('relay', 'current', ...). Unknown name: draw 'comet'
+  style(look?: string): { name: 'comet'|'synapse'|'ripple'|'constellation'|'heat'|'minimal'|'target'|'beam'|'spark'|'orbit' | string; durationMs: number; intensity: number };
+  claimNative(viewType: string, info?: { look?: () => string }): () => void;               // a view that draws pulses itself; Agent Pulse skips its 2D overlay for that view type
 }
 ```
 

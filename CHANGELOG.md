@@ -2,6 +2,18 @@
 
 All notable changes to this project are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin follows [Semantic Versioning](https://semver.org/). The command line tool is versioned separately and released with `cli-v*` tags.
 
+## [1.4.0] - 2026-12-27
+
+### Added
+- **Thirteen effects made for one look of [Mindscape](https://github.com/yigityildiz0/obsidian-mindscape)** (1.7 or later), such as *Relay (for Nerve)*, *Charge (for Core)* and *Data packets (for Circuit)*. In every other graph view the closest general effect is drawn.
+- **Match the open look**: each look gets its own effect by itself. On by default; choosing an effect by hand switches it off.
+- **Recommended** filter: the effects that suit the look that is open.
+
+### Changed
+- **New settings page** with five tabs and moving pictures of every effect.
+- No hover boxes in the monitor.
+- API: `style(look?)` and `claimNative(viewType, { look })`; both arguments are optional.
+
 ## [1.3.1] - 2026-12-27
 
 ### Fixed
