@@ -8,7 +8,7 @@ import { DEMO_MS } from '../demo';
 import { prepareCanvas, type Surface } from '../effects/Animator';
 import { drawScene, type Pt } from '../effects/draw';
 import { STYLES } from '../effects/Scene';
-import { lookOf, SIGNATURES, type EffectId, type LookId } from '../effects/registry';
+import { looksOf, SIGNATURES, type EffectId, type LookId } from '../effects/registry';
 import { t, type StrKey } from '../i18n';
 import { IDLE_MS, type LaneState } from '../lanes';
 import type AgentPulsePlugin from '../main';
@@ -72,12 +72,25 @@ export const LOOK_KEYS: Record<LookId, StrKey> = {
 	bridges: 'lookBridges',
 	mandala: 'lookMandala',
 	crystal: 'lookCrystal',
+	cortex: 'lookCortex',
+	web: 'lookWeb',
+	galaxy: 'lookGalaxy',
+	supernova: 'lookSupernova',
+	helix: 'lookHelix',
+	tree: 'lookTree',
+	jelly: 'lookJelly',
 };
+
+/** "(for Nerve, Cortex)", empty for a general effect. */
+export function forLooks(id: EffectId): string {
+	const looks = looksOf(id);
+	return looks.length ? t('forLook', { look: looks.map((l) => t(LOOK_KEYS[l])).join(', ') }) : '';
+}
 
 /** Name of an effect; the ones made for a look say so: "Relay (for Nerve)". */
 export function effectLabel(id: EffectId): string {
-	const look = lookOf(id);
-	return look ? `${t(STYLE_KEYS[id])} ${t('forLook', { look: t(LOOK_KEYS[look]) })}` : t(STYLE_KEYS[id]);
+	const f = forLooks(id);
+	return f ? `${t(STYLE_KEYS[id])} ${f}` : t(STYLE_KEYS[id]);
 }
 
 /** What the agent is doing, readable without the text. */

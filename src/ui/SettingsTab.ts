@@ -5,14 +5,14 @@ import { FAMILIES, familyOf } from '../families';
 import { prepareCanvas, type Surface } from '../effects/Animator';
 import { drawScene, familyShape, type Pt } from '../effects/draw';
 import { Scene, STYLES } from '../effects/Scene';
-import { EFFECTS, effectFor, lookOf, recommended, SIGNATURES, type EffectId, type LookId } from '../effects/registry';
+import { EFFECTS, effectFor, recommended, SIGNATURES, type EffectId, type LookId } from '../effects/registry';
 import { QUALITY_PREFS, type QualityPref } from '../effects/quality';
 import { LANGS, t, type LangPref, type StrKey } from '../i18n';
 import { DEFAULTS, DENSITIES, MAX_LOG_BYTES_OPTIONS, MULTI_WARN_OPTIONS, RETENTION_OPTIONS, RETENTION_PROFILES, detectRetentionProfile, type Density, type RetentionProfile } from '../settings';
 import { formatBytes } from '../storage';
 import type AgentPulsePlugin from '../main';
 import { drawEffect } from './effectArt';
-import { LOOK_KEYS, STYLE_KEYS } from './Monitor';
+import { forLooks, LOOK_KEYS, STYLE_KEYS } from './Monitor';
 import { renderSnippets } from './snippets';
 
 export const CLI_URL = 'https://github.com/yigityildiz0/obsidian-agent-pulse#install-the-cli';
@@ -288,8 +288,7 @@ export class PulseSettingTab extends PluginSettingTab {
 			card.toggleClass('is-on', id === inUse);
 			const canvas = card.createEl('canvas', { attr: { 'aria-hidden': 'true' } });
 			card.createSpan({ cls: 'ap-effect-name', text: t(STYLE_KEYS[id]) });
-			const own = lookOf(id);
-			card.createSpan({ cls: 'ap-effect-for', text: own ? t('forLook', { look: t(LOOK_KEYS[own]) }) : t('forAll') });
+			card.createSpan({ cls: 'ap-effect-for', text: forLooks(id) || t('forAll') });
 			this.art.push({ id, canvas });
 			card.addEventListener('click', () => {
 				p.setStyle(id);
