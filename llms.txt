@@ -1,0 +1,93 @@
+# Agent Pulse
+
+> Obsidian plugin (id `agent-pulse`, MIT, desktop only) plus a small Rust command line tool that show live which notes AI agents such as Claude Code, Codex and Gemini read and write: colored signals on the graph, a caption strip and a floating monitor. Needs Obsidian 1.8.7 or newer.
+
+An agent hook calls `agent-pulse`, which appends one line per event to `<vault>/.agent-pulse/events.jsonl`; the plugin follows that file. Nothing leaves the computer. Events hold paths, operation and agent, never note contents.
+
+## Docs
+
+- [README](https://github.com/yigityildiz0/obsidian-agent-pulse/blob/main/README.md): install, effects with pictures, settings, privacy (English and Turkish)
+- [HARNESSES](https://github.com/yigityildiz0/obsidian-agent-pulse/blob/main/docs/HARNESSES.md): hook set-up for each agent
+- [PROTOCOL](https://github.com/yigityildiz0/obsidian-agent-pulse/blob/main/PROTOCOL.md): event format
+- [CHANGELOG](https://github.com/yigityildiz0/obsidian-agent-pulse/blob/main/CHANGELOG.md): what changed in each version
+- [UPDATE](https://github.com/yigityildiz0/obsidian-agent-pulse/blob/main/UPDATE.md): safe update steps for an assistant
+- [Mindscape](https://github.com/yigityildiz0/obsidian-mindscape): 3D graph that draws the same signals in space
+
+## Install
+
+1. Plugin: put `main.js`, `manifest.json` and `styles.css` from https://github.com/yigityildiz0/obsidian-agent-pulse/releases/latest in `<vault>/.obsidian/plugins/agent-pulse/`, add `"agent-pulse"` to `<vault>/.obsidian/community-plugins.json`.
+2. Vault: press **Set up** in the plugin settings, or run `agent-pulse register`.
+3. CLI: see "Install the CLI" in the README. Its releases have tags that start with `cli-v`.
+4. Hook: copy it from the plugin settings into the agent's hook file, see HARNESSES.
+
+Without an agent, the command **Start or stop demo** plays 45 seconds of made-up activity and writes nothing.
+
+## Effects
+
+- `relay` Relay (made for Nerve, Cortex): The signal leaps from station to station; each flares up and dies away.
+- `current` Current (made for Timeline, Tree of life): A shoal of lights drifts along the body, then the branch glows from its root.
+- `charge` Charge (made for Core, Supernova): The spoke fires, the arc of the topic fills from both ends and discharges.
+- `sweep` Bearing (made for Compass): A needle swings from the middle onto the note and holds it.
+- `drop` Drop (made for Wave): A drop falls, flat rings run over the water.
+- `veil` Hem of light (made for Northern lights, Jellyfish): Light runs along the hem and rains down.
+- `pollen` Pollen (made for Blossom): The edge of the petal lights up on both sides, pollen rises from the note.
+- `packet` Data packets (made for Circuit, Helix): Evenly spaced packets on the trace; the chip blinks when they arrive.
+- `beacon` Beacon (made for Islands): A beam finds the island, its coast answers.
+- `pull` Pull (made for Vortex, Planets): Lights circle the way and tighten towards its end.
+- `span` Bridge (made for Bridges): A bridge grows from both notes, meets at the top and carries the light over.
+- `weave` Weave (made for Mandala, Web): The thread is drawn once, and the pattern repeats it all the way round.
+- `refract` Refraction (made for Crystal): One ray goes in, three colors come out along the edges.
+- `comet` Comet (any graph): A head with a tail follows the link, a ring opens at the note.
+- `beam` Energy beam (any graph): A bright line joins both notes for a moment.
+- `target` Target lock (any graph): A frame closes in on the note.
+- `orbit` Orbit (any graph): Small lights circle the note.
+- `spark` Sparks (any graph): The note throws sparks when the signal arrives.
+- `synapse` Synapse (any graph): The link flashes like a firing nerve.
+- `ripple` Ripple (any graph): Rings spread from the note.
+- `constellation` Constellation (any graph): A thin line joins the notes an agent visited.
+- `heat` Heat (any graph): Often used notes stay warm longer.
+- `minimal` Minimal (any graph): A short glow, nothing else.
+
+## Settings
+
+Stored in `<vault>/.obsidian/plugins/agent-pulse/data.json`. Defaults:
+
+- `language` = `'auto'`
+- `enabled` = `true`: false = paused
+- `showVaultChanges` = `true`: the "You" lane
+- `retentionHours` = `168`: how long events stay on disk
+- `maxLogBytes` = `2097152`: cap for both log files
+- `multiAgentWarnAt` = `3`: 0 = off
+- `style` = `'comet'`: effect id used when matchLook is off
+- `matchLook` = `true`: use the effect made for the open Mindscape look
+- `durationMs` = `1800`: 400 to 6000
+- `intensity` = `1`: 0.2 to 1.5
+- `maxLanes` = `6`: 1 to 12 agents drawn at once
+- `quality` = `'auto'`: effect quality
+- `reduceMotion` = `false`: calm effects
+- `captions` = `true`: strip that names who does what
+- `captionCompact` = `false`
+- `captionPinned` = `false`
+- `colorBlind` = `false`: Okabe-Ito palette
+- `colorOverrides` = `{}`: agent to #rrggbb
+- `blurNames` = `false`: hide note names for screenshots
+- `trail` = `true`: fading line behind an agent
+- `density` = `'comfortable'`
+- `statusBar` = `true`: item in the status bar
+- `exclude` = `[]`: globs that are never logged or shown
+- `monitor` = `{ open: false, collapsed: false, details: false, x: -1, y: -1, w: 380, h: 480 }`
+
+## Source layout
+
+- `src/main.ts`: plugin entry, commands
+- `src/effects/`: effects on 2D graphs, list of effects and the looks they belong to (`registry.ts`)
+- `src/ui/`: monitor, captions, settings page
+- `src/i18n/`: 12 languages
+- `cli/`: Rust command line tool
+- `tests/`: Vitest
+
+## Limits
+
+- Desktop only.
+- Shows only what a hook reports; an agent without a hook appears at most as a vault change in the "You" lane.
+- Logs only `md`, `canvas` and `base` files inside a registered vault, never excluded paths.

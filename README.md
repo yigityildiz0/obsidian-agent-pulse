@@ -18,10 +18,10 @@ Watch your AI coding agents read and write your Obsidian vault, live.
 [![Docs: EN | TR](https://img.shields.io/badge/docs-EN%20%7C%20TR-informational)](#turkce)
 
 <p align="center">
-  <img src="docs/assets/hero.png" alt="Agent Pulse: the floating monitor and colored pulses moving across an Obsidian graph" width="100%">
+  <img src="docs/assets/demo.gif" alt="Agent pulses moving through five Mindscape looks: Nerve, Circuit, Blossom, Bridges and Compass" width="100%">
 </p>
 
-> **New in 1.2.0 (CLI 0.2.0):** searchable **History** tab alongside **Live**, configurable disk retention (default **7 days**) and size cap (default **2 MB**) with live `B/KB/MB/GB` usage readout and two-click cleanup, dismissible **multiple-agent warnings**, a clear recording-status note (hooks log even when Obsidian is closed), in-memory replay tucked inside **Details**, reorganized settings, and faster Rust CLI (`stats`, `prune`, iterative glob matching, zero-temp-alloc JSON writer). [All changes](CHANGELOG.md)
+> **New in 1.4:** thirteen effects made for one [Mindscape](https://github.com/yigityildiz0/obsidian-mindscape) look each, **Match the open look**, suggestions for the look that is open, and a new settings page with moving previews. [All changes](CHANGELOG.md)
 
 **Get started in three steps:**
 
@@ -64,7 +64,7 @@ flowchart LR
 | <img src="docs/assets/styles.png" alt="The six effect styles side by side: Comet, Synapse, Ripple, Constellation, Heat, Minimal" width="100%"><br>**Effect styles.** Comet, Synapse, Ripple, Constellation, Heat and Minimal, plus Target lock, Energy beam, Sparks and Orbit (not in the picture). Pick one in the monitor or in settings. | <img src="docs/assets/caption.png" alt="The caption strip at the bottom of a graph view: Claude reading a note, Codex writing a note" width="100%"><br>**Caption strip.** "Claude · Explore: reading Systems map" at the bottom of every graph view, so you know who caused which pulse. |
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="Short demo: agent pulses moving across the graph" width="80%">
+  <img src="docs/assets/hero.png" alt="Agent Pulse: the floating monitor and colored pulses moving across an Obsidian graph" width="80%">
 </p>
 
 - **Live and History tabs:** watch active lanes in **Live**, or switch to **History** to inspect recorded actions over `15 min`–`30 days`–`All`, filtered by agent, action type or text search.
@@ -306,6 +306,59 @@ Facts for agents reading this repo:
 - Reads the older Cortex Graph log (`.cortex/activity.jsonl`) if you turn it on. It is switched on automatically only if that file exists the first time the plugin loads.
 - Commands: toggle monitor, pause or resume, start or stop demo (45 seconds), copy hook snippet, copy session summary.
 
+### Effects
+
+**Thirteen effects made for Mindscape looks.** **Match the open look** (on by default) picks the right one by itself. Other graphs draw the closest general effect instead.
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/effects/relay.webp" alt="Relay effect in the Nerve look" width="100%"><br><b>Relay</b><br><sub>The signal leaps from station to station; each flares up and dies away.<br><b>Made for:</b> Nerve, Cortex</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/current.webp" alt="Current effect in the Timeline look" width="100%"><br><b>Current</b><br><sub>A shoal of lights drifts along the body, then the branch glows from its root.<br><b>Made for:</b> Timeline, Tree of life</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/charge.webp" alt="Charge effect in the Core look" width="100%"><br><b>Charge</b><br><sub>The spoke fires, the arc of the topic fills from both ends and discharges.<br><b>Made for:</b> Core, Supernova</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/effects/sweep.webp" alt="Bearing effect in the Compass look" width="100%"><br><b>Bearing</b><br><sub>A needle swings from the middle onto the note and holds it.<br><b>Made for:</b> Compass</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/drop.webp" alt="Drop effect in the Wave look" width="100%"><br><b>Drop</b><br><sub>A drop falls, flat rings run over the water.<br><b>Made for:</b> Wave</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/veil.webp" alt="Hem of light effect in the Northern lights look" width="100%"><br><b>Hem of light</b><br><sub>Light runs along the hem and rains down.<br><b>Made for:</b> Northern lights, Jellyfish</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/effects/pollen.webp" alt="Pollen effect in the Blossom look" width="100%"><br><b>Pollen</b><br><sub>The edge of the petal lights up on both sides, pollen rises from the note.<br><b>Made for:</b> Blossom</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/packet.webp" alt="Data packets effect in the Circuit look" width="100%"><br><b>Data packets</b><br><sub>Evenly spaced packets on the trace; the chip blinks when they arrive.<br><b>Made for:</b> Circuit, Helix</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/beacon.webp" alt="Beacon effect in the Islands look" width="100%"><br><b>Beacon</b><br><sub>A beam finds the island, its coast answers.<br><b>Made for:</b> Islands</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/effects/pull.webp" alt="Pull effect in the Vortex look" width="100%"><br><b>Pull</b><br><sub>Lights circle the way and tighten towards its end.<br><b>Made for:</b> Vortex, Planets</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/span.webp" alt="Bridge effect in the Bridges look" width="100%"><br><b>Bridge</b><br><sub>A bridge grows from both notes, meets at the top and carries the light over.<br><b>Made for:</b> Bridges</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/weave.webp" alt="Weave effect in the Mandala look" width="100%"><br><b>Weave</b><br><sub>The thread is drawn once, and the pattern repeats it all the way round.<br><b>Made for:</b> Mandala, Web</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/effects/refract.webp" alt="Refraction effect in the Crystal look" width="100%"><br><b>Refraction</b><br><sub>One ray goes in, three colors come out along the edges.<br><b>Made for:</b> Crystal</sub></td>
+  </tr>
+</table>
+
+**Ten effects for every graph.** They work in the core Graph, the Local graph, Galaxy View and Mindscape. The pictures are close-ups from Mindscape's Minimal look.
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/effects/comet.webp" alt="Comet effect close to a note" width="100%"><br><b>Comet</b><br><sub>A head with a tail follows the link, a ring opens at the note.<br><b>Suggested for:</b> Minimal, Northern lights, Tree of life, Vortex, Bridges</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/beam.webp" alt="Energy beam effect close to a note" width="100%"><br><b>Energy beam</b><br><sub>A bright line joins both notes for a moment.<br><b>Suggested for:</b> Core, Circuit, Helix, Islands</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/target.webp" alt="Target lock effect close to a note" width="100%"><br><b>Target lock</b><br><sub>A frame closes in on the note.<br><b>Suggested for:</b> Compass, Minimal, Wave</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/effects/orbit.webp" alt="Orbit effect close to a note" width="100%"><br><b>Orbit</b><br><sub>Small lights circle the note.<br><b>Suggested for:</b> Planets, Vortex, Blossom</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/spark.webp" alt="Sparks effect close to a note" width="100%"><br><b>Sparks</b><br><sub>The note throws sparks when the signal arrives.<br><b>Suggested for:</b> Crystal, Supernova, Blossom</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/synapse.webp" alt="Synapse effect close to a note" width="100%"><br><b>Synapse</b><br><sub>The link flashes like a firing nerve.<br><b>Suggested for:</b> Nerve, Cortex, Helix</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/effects/ripple.webp" alt="Ripple effect close to a note" width="100%"><br><b>Ripple</b><br><sub>Rings spread from the note.<br><b>Suggested for:</b> Wave, Islands, Jellyfish</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/constellation.webp" alt="Constellation effect close to a note" width="100%"><br><b>Constellation</b><br><sub>A thin line joins the notes an agent visited.<br><b>Suggested for:</b> Mandala, Web, Bridges</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/heat.webp" alt="Heat effect close to a note" width="100%"><br><b>Heat</b><br><sub>Often used notes stay warm longer.<br><b>Suggested for:</b> Any graph</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/effects/minimal.webp" alt="Minimal effect close to a note" width="100%"><br><b>Minimal</b><br><sub>A short glow, nothing else.<br><b>Suggested for:</b> Any graph</sub></td>
+  </tr>
+</table>
+
 ## Technical reference
 
 ### Settings overview
@@ -473,6 +526,14 @@ Agent Pulse is built so that it can show what agents touch without becoming a se
 
 Tell your AI assistant **“update”**: the plugin's `main.js` starts with a link to [UPDATE.md](UPDATE.md), which gives it the repository, your version and the safe steps.
 
+## Uninstalling
+
+1. Remove the hook you added to each agent (the lines that call `agent-pulse`, see [Connect your agent](#3-connect-your-agent)).
+2. **Settings, Community plugins**, find **Agent Pulse**, press the bin icon.
+3. Delete the log folder `.agent-pulse` in your vault and, for the command line tool, `.agent-pulse` in your user folder.
+
+Your notes are not affected.
+
 ## Credits and license
 
 Made by [Yiğit Yıldız](https://github.com/yigityildiz0). MIT licensed, see [LICENSE](LICENSE). Color-blind-safe palette: Okabe and Ito. The legacy log format is the one used by Cortex Graph. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
@@ -502,10 +563,10 @@ Yapay zekâ kodlama ajanlarının Obsidian kasanı okuyup yazışını canlı iz
 [![Ağ: yok](https://img.shields.io/badge/a%C4%9F-yok-2EA043)](#gizlilik-ve-guvenlik)
 
 <p align="center">
-  <img src="docs/assets/hero.png" alt="Agent Pulse: yüzen monitör ve Obsidian grafiğinde dolaşan renkli darbeler" width="100%">
+  <img src="docs/assets/demo.gif" alt="Beş Mindscape görünümünde dolaşan ajan nabızları: Sinir, Devre, Açılım, Köprüler ve Pusula" width="100%">
 </p>
 
-> **1.2.0 ile gelenler (CLI 0.2.0):** **Canlı** görünümün yanında aranabilir **Geçmiş** sekmesi, varsayılan **7 gün** saklama ve **2 MB** boyut sınırı, canlı `B/KB/MB/GB` depolama göstergesi ve iki tıkla temizlik, kapatılabilir **çoklu uygulama uyarısı**, açık kayıt davranışı notu (ajan kancaları Obsidian kapalıyken de yazar), **Ayrıntılar** içine taşınan bellek içi tekrar oynatma, yeniden sıralanan ayarlar ve daha hızlı Rust CLI (`stats`, `prune`, özyinelemesiz glob eşleştirme, geçici bellek ayırmayan JSON yazımı). [Bütün değişiklikler](CHANGELOG.md)
+> **1.4 ile gelenler:** her biri bir [Mindscape](https://github.com/yigityildiz0/obsidian-mindscape) görünümü için yapılmış on üç efekt, **Açık görünüme uy**, açık görünüme göre öneriler ve hareketli önizlemeli yeni ayar sayfası. [Bütün değişiklikler](CHANGELOG.md)
 
 **Üç adımda başla:**
 
@@ -548,7 +609,7 @@ flowchart LR
 | <img src="docs/assets/styles.png" alt="Yan yana altı efekt stili: Comet, Synapse, Ripple, Constellation, Heat, Minimal" width="100%"><br>**Efekt stilleri.** Comet, Synapse, Ripple, Constellation, Heat ve Minimal; ayrıca Hedef kilidi, Enerji hattı, Kıvılcım ve Yörünge (görselde yok). Monitörden ya da ayarlardan seç. | <img src="docs/assets/caption.png" alt="Graf görünümünün altındaki alt yazı şeridi: Claude bir notu okuyor, Codex bir notu yazıyor" width="100%"><br>**Alt yazı şeridi.** Her graf görünümünün altında "Claude · Explore: Sistem haritası okunuyor" gibi bir satır; hangi darbeyi kimin yaptığı belli olur. |
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="Kısa demo: grafikte dolaşan ajan darbeleri" width="80%">
+  <img src="docs/assets/hero.png" alt="Agent Pulse: yüzen monitör ve Obsidian grafiğinde dolaşan renkli darbeler" width="80%">
 </p>
 
 - **Canlı ve Geçmiş sekmeleri.** **Canlı** sekmede etkin şeritleri izle; **Geçmiş** sekmede `15 dk`–`30 gün`–`Tümü` aralığında ajana, işlem türüne ya da metne göre ara.
@@ -796,6 +857,59 @@ Bu depoyu okuyan ajanlar için kısa bilgiler:
 - Eski Cortex Graph günlüğünü (`.cortex/activity.jsonl`) açarsan okur. Eklenti ilk yüklendiğinde bu dosya varsa kendiliğinden açılır.
 - Komutlar: monitörü aç/kapat, duraklat/sürdür, demoyu başlat/durdur (45 saniye), hook örneğini kopyala, oturum özetini kopyala.
 
+### Efektler
+
+**Mindscape görünümlerine özel on üç efekt.** **Açık görünüme uy** (varsayılan açık) o görünümün efektini kendisi seçer. Öteki grafiklerde bunların yerine en yakın genel efekt çizilir.
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/effects/relay.webp" alt="Sinaps sıçraması efekti, Sinir görünümünde" width="100%"><br><b>Sinaps sıçraması</b><br><sub>Sinyal duraktan durağa sıçrar; her durak parlar ve söner.<br><b>Görünüm:</b> Sinir, Korteks</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/current.webp" alt="Akıntı efekti, Zaman çizgisi görünümünde" width="100%"><br><b>Akıntı</b><br><sub>Işık sürüsü gövde boyunca süzülür, sonra dal kökünden parlar.<br><b>Görünüm:</b> Zaman çizgisi, Hayat ağacı</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/charge.webp" alt="Halka şarjı efekti, Çekirdek görünümünde" width="100%"><br><b>Halka şarjı</b><br><sub>Kol ateşlenir, konunun yayı iki ucundan dolar ve boşalır.<br><b>Görünüm:</b> Çekirdek, Süpernova</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/effects/sweep.webp" alt="Kerteriz efekti, Pusula görünümünde" width="100%"><br><b>Kerteriz</b><br><sub>Ortadan çıkan ibre nota döner ve orada durur.<br><b>Görünüm:</b> Pusula</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/drop.webp" alt="Damla efekti, Dalga görünümünde" width="100%"><br><b>Damla</b><br><sub>Damla düşer, suyun üstünde halkalar yayılır.<br><b>Görünüm:</b> Dalga</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/veil.webp" alt="Işık eteği efekti, Kutup ışıkları görünümünde" width="100%"><br><b>Işık eteği</b><br><sub>Işık etek boyunca akar ve yağmur gibi iner.<br><b>Görünüm:</b> Kutup ışıkları, Denizanası</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/effects/pollen.webp" alt="Polen efekti, Açılım görünümünde" width="100%"><br><b>Polen</b><br><sub>Yaprağın iki kenarı yanar, nottan polen yükselir.<br><b>Görünüm:</b> Açılım</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/packet.webp" alt="Veri paketleri efekti, Devre görünümünde" width="100%"><br><b>Veri paketleri</b><br><sub>Yolda eşit aralıklı paketler; ulaşınca yonga yanıp söner.<br><b>Görünüm:</b> Devre, Sarmal</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/beacon.webp" alt="Fener efekti, Adalar görünümünde" width="100%"><br><b>Fener</b><br><sub>Işık demeti adayı bulur, kıyısı karşılık verir.<br><b>Görünüm:</b> Adalar</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/effects/pull.webp" alt="Çekim efekti, Girdap görünümünde" width="100%"><br><b>Çekim</b><br><sub>Işıklar yolun çevresinde döner, sona doğru daralır.<br><b>Görünüm:</b> Girdap, Gezegenler</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/span.webp" alt="Kemer efekti, Köprüler görünümünde" width="100%"><br><b>Kemer</b><br><sub>Köprü iki nottan büyür, tepede birleşir ve ışığı taşır.<br><b>Görünüm:</b> Köprüler</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/weave.webp" alt="Dokuma efekti, Mandala görünümünde" width="100%"><br><b>Dokuma</b><br><sub>İplik bir kez çekilir, desen onu çepeçevre yineler.<br><b>Görünüm:</b> Mandala, Ağ</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/effects/refract.webp" alt="Kırılma efekti, Kristal görünümünde" width="100%"><br><b>Kırılma</b><br><sub>Bir ışın girer, kenarlardan üç renk çıkar.<br><b>Görünüm:</b> Kristal</sub></td>
+  </tr>
+</table>
+
+**Her grafikte çalışan on efekt.** Çekirdek Graf, Yerel graf, Galaxy View ve Mindscape içinde kullanılır. Resimler Mindscape'in Sade görünümünden yakın plandır.
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/effects/comet.webp" alt="Kuyruklu yıldız efekti, bir notun yakınında" width="100%"><br><b>Kuyruklu yıldız</b><br><sub>Kuyruklu bir baş bağlantıyı izler, notta halka açılır.<br><b>Öneri:</b> Sade, Kutup ışıkları, Hayat ağacı, Girdap, Köprüler</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/beam.webp" alt="Enerji hattı efekti, bir notun yakınında" width="100%"><br><b>Enerji hattı</b><br><sub>Parlak bir hat iki notu kısa süre birleştirir.<br><b>Öneri:</b> Çekirdek, Devre, Sarmal, Adalar</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/target.webp" alt="Hedef kilidi efekti, bir notun yakınında" width="100%"><br><b>Hedef kilidi</b><br><sub>Bir çerçeve notun üstüne kapanır.<br><b>Öneri:</b> Pusula, Sade, Dalga</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/effects/orbit.webp" alt="Yörünge efekti, bir notun yakınında" width="100%"><br><b>Yörünge</b><br><sub>Küçük ışıklar notun çevresinde döner.<br><b>Öneri:</b> Gezegenler, Girdap, Açılım</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/spark.webp" alt="Kıvılcım efekti, bir notun yakınında" width="100%"><br><b>Kıvılcım</b><br><sub>Sinyal ulaşınca nottan kıvılcım saçılır.<br><b>Öneri:</b> Kristal, Süpernova, Açılım</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/synapse.webp" alt="Sinaps efekti, bir notun yakınında" width="100%"><br><b>Sinaps</b><br><sub>Bağlantı ateşlenen bir sinir gibi çakar.<br><b>Öneri:</b> Sinir, Korteks, Sarmal</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/effects/ripple.webp" alt="Dalga efekti, bir notun yakınında" width="100%"><br><b>Dalga</b><br><sub>Nottan halkalar yayılır.<br><b>Öneri:</b> Dalga, Adalar, Denizanası</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/constellation.webp" alt="Takımyıldız efekti, bir notun yakınında" width="100%"><br><b>Takımyıldız</b><br><sub>Ajanın uğradığı notları ince bir çizgi birleştirir.<br><b>Öneri:</b> Mandala, Ağ, Köprüler</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/effects/heat.webp" alt="Isı efekti, bir notun yakınında" width="100%"><br><b>Isı</b><br><sub>Çok kullanılan notlar daha uzun sıcak kalır.<br><b>Öneri:</b> Her grafik</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/effects/minimal.webp" alt="Sade efekti, bir notun yakınında" width="100%"><br><b>Sade</b><br><sub>Kısa bir parıltı, başka bir şey yok.<br><b>Öneri:</b> Her grafik</sub></td>
+  </tr>
+</table>
+
 ## Teknik başvuru
 
 ### Ayarlar özeti
@@ -966,6 +1080,14 @@ Agent Pulse, ajanların neye dokunduğunu notlarının ikinci bir kopyasına dö
 ## Güncelleme
 
 Yapay zekâ asistanına **“güncelle”** demek yeterli: eklentinin `main.js` dosyasının başında adresi duran [UPDATE.md](UPDATE.md) ona depoyu, kurulu sürümü ve güvenli adımları söyler.
+
+## Kaldırma
+
+1. Her ajana eklediğin hook'u sil (`agent-pulse` çağıran satırlar, bkz. [Ajanını bağla](#3-ajanını-bağla)).
+2. **Ayarlar, Topluluk eklentileri** altında **Agent Pulse**'ı bul, çöp kutusu simgesine bas.
+3. Kasandaki `.agent-pulse` kayıt klasörünü, komut satırı aracı için de kullanıcı klasöründeki `.agent-pulse` klasörünü sil.
+
+Notların etkilenmez.
 
 ## Katkıda bulunanlar ve lisans
 
