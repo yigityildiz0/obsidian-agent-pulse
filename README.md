@@ -5,7 +5,7 @@
 # Agent Pulse
 
 <p align="center">
-  <img src="assets/logo.svg" width="112" height="112" alt="Agent Pulse logo">
+  <img src="assets/kapak-en.png" alt="Agent Pulse cover: Watch AI agents read and edit Obsidian notes." width="100%">
 </p>
 
 Watch your AI coding agents read and write your Obsidian vault, live.
@@ -551,6 +551,10 @@ Made by [Yiğit Yıldız](https://github.com/yigityildiz0). MIT licensed, see [L
 <a id="turkce"></a>
 
 [English](#english) · **Türkçe**
+
+<p align="center">
+  <img src="assets/kapak-tr.png" alt="Agent Pulse kapağı: Ajanların Obsidian’da ne yaptığını canlı izle." width="100%">
+</p>
 
 # Agent Pulse
 
